@@ -1,0 +1,98 @@
+import { chromium } from '@playwright/test';
+import assert from 'node:assert/strict';
+const browser = await chromium.launch(
+  process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {},
+);
+try {
+  const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+  page.setDefaultTimeout(10000);
+  // Use a temporary browser context. No real subscription, fan account or push provider.
+  await page.addInitScript(() => {
+    let sub = null;
+    window.decision = 'denied';
+    Notification.requestPermission = async () => window.decision;
+    PushManager.prototype.getSubscription = async () => sub;
+    PushManager.prototype.subscribe = async () =>
+      (sub = {
+        endpoint: 'fixture',
+        unsubscribe: async () => {
+          sub = null;
+          return true;
+        },
+      });
+  });
+  await page.route('**/api/auth/login', (route) =>
+    route.fulfill({
+      json: {
+        token: 'fixture',
+        user: { id: 'fixture', name: 'Test Fan', role: 'fan' },
+      },
+    }),
+  );
+  await page.route('**/api/push/subscribe', (route) =>
+    route.fulfill({
+      json: { expiresAt: new Date(Date.now() + 600000).toISOString() },
+    }),
+  );
+  await page.route('**/api/push/unsubscribe', (route) =>
+    route.fulfill({ status: 204 }),
+  );
+  await page.route('**/api/matches/demo/predictions/me', (route) =>
+    route.fulfill({ json: { predictions: [] } }),
+  );
+  await page.goto(process.argv[2] || 'http://127.0.0.1:3100');
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await button('Sign in for wicket alerts').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Email').fill('fixture@example.invalid');
+  await dialog.getByLabel('Password').fill('test-only-password');
+  await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await button('Wicket alerts · 10 min').click();
+  await page.getByText(/Allow notifications/).waitFor();
+  await page.evaluate(() => {
+    window.decision = 'granted';
+  });
+  await button('Wicket alerts · 10 min').click();
+  await button('Stop wicket alerts').click();
+  await button('Wicket alerts · 10 min').waitFor();
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  const worker = page.context().serviceWorkers()[0];
+  const r = await worker.evaluate(async () => {
+    let shown, opened;
+    self.registration.showNotification = async (title, opts) => {
+      shown = { title, opts };
+    };
+    self.clients.matchAll = async () => [];
+    self.clients.openWindow = async (url) => {
+      opened = url;
+    };
+    const dispatch = async (type, data) => {
+      let task;
+      self.dispatchEvent(
+        Object.assign(new Event(type), data, {
+          waitUntil: (p) => {
+            task = p;
+          },
+        }),
+      );
+      await task;
+    };
+    await dispatch('push', {
+      data: { json: () => ({ seq: 12, title: 'Wicket!', body: 'A' }) },
+    });
+    await dispatch('notificationclick', { notification: { close() {} } });
+    return { shown, opened };
+  });
+  assert.equal(r.shown.opts.tag, 'krik-wicket-12');
+  assert.equal(r.opened, '/');
+  console.log(
+    'PASS: simulated permissions, opt-in, unsubscribe, worker notification and click',
+  );
+} finally {
+  await browser.close();
+}

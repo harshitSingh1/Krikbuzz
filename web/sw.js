@@ -36,3 +36,35 @@ self.addEventListener('fetch', (event) => {
     })(),
   );
 });
+
+self.addEventListener('push', (event) => {
+  if (!event.data) return;
+  const { seq, title, body } = event.data.json();
+  if (
+    !Number.isSafeInteger(seq) ||
+    typeof title !== 'string' ||
+    typeof body !== 'string'
+  )
+    return;
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: '/krik-192.png',
+      tag: 'krik-wicket-' + seq,
+    }),
+  );
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      });
+      const app = windows.find((w) => new URL(w.url).pathname === '/');
+      if (app) return app.focus();
+      return self.clients.openWindow('/');
+    })(),
+  );
+});

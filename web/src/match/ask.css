@@ -67,3 +67,36 @@
     display: none;
   }
 }
+.voice,
+.alerts {
+  display: flex;
+  align-items: center;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+}
+.voice {
+  margin-top: 12px;
+}
+.alerts {
+  border-top: 1px solid var(--line);
+  padding: 0 16px;
+}
+.voice button,
+.alerts button,
+.askBox article button {
+  color: var(--ink);
+  font-size: 14px;
+}
+.voice small,
+.alerts small {
+  color: var(--dim);
+}
+.alerts small:not(:empty) {
+  padding: 6px 0;
+}
+.voice button[aria-pressed='true'] {
+  background: var(--tint);
+}
+.askBox article button {
+  display: flex;
+}

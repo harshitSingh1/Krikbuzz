@@ -37,6 +37,10 @@ export async function tick(pool:Pool, id='demo', delivery?:Outcome, manual=false
       delivery_in_over,batter_id,bowler_id,kind,bat_runs,extras,wicket,score_after)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING created_at`,
       [...key,seq,b.deliveryInOver,b.batter,b.bowler,b.kind,b.batRuns,b.extras,b.wicket,b.score]);
+    if (id==='demo' && b.wicket) {
+      await c.query(`INSERT INTO wicket_queue(subscriber,match_id,seq)
+        SELECT id,$1,$2 FROM wicket_subscriptions WHERE expires_at>now() FOR KEY SHARE`,[id,seq]);
+    }
     if (id==='demo' && enabled()) {
       await c.query("INSERT INTO jobs(kind,match_id,seq) VALUES ('commentary',$1,$2)",[id,seq]);
       if (b.score.finished) await c.query("INSERT INTO jobs(kind,match_id,seq) VALUES ('summary',$1,$2)",[id,seq]);

@@ -1,3 +1,4 @@
+import {pushRoutes} from './push.js';
 import {summaryRoute} from './summary.js';
 import {askRoute} from './ask.js';
 import {commentaryRoute} from './commentary.js';
@@ -19,7 +20,7 @@ export function createApp(pool: Pool, logger=false, review:Moderator=moderate) {
     if (request.url.startsWith('/api/')) reply.header('Cache-Control','no-store');
   });
   app.register(rateLimit,{global:false});
-  app.register(async scoped=>{authRoutes(scoped,pool);askRoute(scoped,pool);});
+  app.register(async scoped=>{pushRoutes(scoped,pool);authRoutes(scoped,pool);askRoute(scoped,pool);});
   commentaryRoute(app,pool);
   summaryRoute(app,pool);
   chatRoutes(app,pool,review);

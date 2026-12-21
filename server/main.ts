@@ -1,3 +1,4 @@
+import {startPush} from './push.js';
 import {startSummaries} from './summary.js';
 import {startCommentary} from './commentary.js';
 import {attachHub} from './hub.js';
@@ -19,6 +20,7 @@ try {
   const afterCommit=attachHub(app,pool);
   startCommentary(app,pool);
   startSummaries(app,pool);
+  startPush(app,pool);
   await app.listen({port:Number(process.env.PORT ?? 3100),host:process.env.NODE_ENV==='production'?'0.0.0.0':'127.0.0.1'});
   const stop=simulate(pool,afterCommit);
   for (const signal of ['SIGINT','SIGTERM'] as const) {

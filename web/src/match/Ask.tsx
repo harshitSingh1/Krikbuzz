@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { Voice } from './Voice';
+import { useEffect, useRef, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import './ask.css';
 
@@ -12,6 +13,9 @@ const suggestions = [
 ];
 
 export function Ask() {
+  const [open, setOpen] = useState(false);
+  const stopVoice = () => window.speechSynthesis?.cancel();
+  useEffect(() => () => window.speechSynthesis?.cancel(), []);
   const dialog = useRef<HTMLDialogElement>(null);
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
@@ -20,6 +24,7 @@ export function Ask() {
   const [asked, setAsked] = useState('');
   async function ask(text: string) {
     if (!text.trim() || busy) return;
+    stopVoice();
     setBusy(true);
     setError('');
     setResult(undefined);
@@ -46,11 +51,25 @@ export function Ask() {
   }
   return (
     <>
-      <button className="askOpen" onClick={() => dialog.current?.showModal()}>
+      <button
+        className="askOpen"
+        onClick={() => {
+          setOpen(true);
+          dialog.current?.showModal();
+        }}
+      >
         <Sparkles size={16} />
         Ask the match
       </button>
-      <dialog className="askBox" ref={dialog} aria-labelledby="ask-title">
+      <dialog
+        onClose={() => {
+          setOpen(false);
+          stopVoice();
+        }}
+        className="askBox"
+        ref={dialog}
+        aria-labelledby="ask-title"
+      >
         <button
           className="icon close"
           aria-label="Close questions"
@@ -67,6 +86,7 @@ export function Ask() {
             </button>
           ))}
         </div>
+        {open && !busy && <Voice onText={setQuestion} disabled={busy} />}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -100,6 +120,19 @@ export function Ask() {
               <small>
                 Match {result.cycle} · Through delivery #{result.asOfSeq}
               </small>
+              {'speechSynthesis' in window && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopVoice();
+                    const speech = new SpeechSynthesisUtterance(result.answer);
+                    speech.lang = 'en-IN';
+                    window.speechSynthesis.speak(speech);
+                  }}
+                >
+                  Read answer aloud
+                </button>
+              )}
             </article>
           )}
         </div>

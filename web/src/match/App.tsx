@@ -1,3 +1,4 @@
+import {Alerts} from './Alerts';
 import {Recap} from './Recap';
 import {Ask} from './Ask';
 import {Chat} from './Chat';
@@ -462,6 +463,7 @@ export function App() {
                   {s.freeHit && !s.finished ? ' · Free hit' : ''}
                 </b>
               </div>
+              {status==='Live'&&<Alerts session={session} signIn={()=>trigger.current?.click()}/>}
             </section>
             <Recap ball={b} live={status === "Live"} />
             <Predictions
