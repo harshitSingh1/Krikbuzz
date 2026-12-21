@@ -77,17 +77,46 @@ export function vocabulary(b: Delivery) {
   }
 }
 
-export const generateLine: Generate = async (b) => {
+function options(b: Delivery) {
+  const [calls, subjects, actions] = vocabulary(b);
+  return { call: ['', ...calls], subject: subjects, action: actions };
+}
+
+export async function generateBatch(balls: Delivery[]) {
+  if (!balls.length || balls.length > 8) throw Error('Invalid batch size');
   const model = process.env.AI_MODEL || 'gemini-3.1-flash-lite';
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key || !/^[-a-zA-Z0-9._]+$/.test(model))
     throw Error('Missing Gemini configuration');
-  const [calls, subjects, actions] = vocabulary(b);
-  const choices = { call: ['', ...calls], subject: subjects, action: actions };
-  const fields = Object.entries(choices).map(([k, values]) => [
-    k,
-    { type: 'string', enum: values },
-  ]);
+  const events = Object.fromEntries(
+    balls.map((b, i) => [
+      'ball' + i,
+      {
+        kind: b.kind,
+        batRuns: b.bat_runs,
+        extras: b.extras,
+        wicket: b.wicket,
+      },
+    ]),
+  );
+  const properties = Object.fromEntries(
+    balls.map((b, i) => {
+      const choices = options(b);
+      return [
+        'ball' + i,
+        {
+          type: 'object',
+          required: Object.keys(choices),
+          properties: Object.fromEntries(
+            Object.entries(choices).map(([key, values]) => [
+              key,
+              { type: 'string', enum: values },
+            ]),
+          ),
+        },
+      ];
+    }),
+  );
   const response = await gemini(
     'https://generativelanguage.googleapis.com/v1beta/models/' +
       model +
@@ -99,7 +128,7 @@ export const generateLine: Generate = async (b) => {
         systemInstruction: {
           parts: [
             {
-              text: 'Compose one concise cricket radio commentary line for this single delivery. Use the supplied vocabulary. Avoid repeating the same fact. Choose an empty call when appropriate. Preserve player placeholders.',
+              text: 'Compose one concise cricket radio commentary line for each keyed delivery independently. Use only the corresponding event for each line. Use the supplied vocabulary. Avoid repeating the same fact. Choose an empty call when appropriate. Preserve player placeholders.',
             },
           ],
         },
@@ -108,12 +137,7 @@ export const generateLine: Generate = async (b) => {
             role: 'user',
             parts: [
               {
-                text: JSON.stringify({
-                  kind: b.kind,
-                  batRuns: b.bat_runs,
-                  extras: b.extras,
-                  wicket: b.wicket,
-                }),
+                text: JSON.stringify(events),
               },
             ],
           },
@@ -122,8 +146,8 @@ export const generateLine: Generate = async (b) => {
           responseMimeType: 'application/json',
           responseJsonSchema: {
             type: 'object',
-            required: Object.keys(choices),
-            properties: Object.fromEntries(fields),
+            required: Object.keys(properties),
+            properties,
           },
         },
       }),
@@ -132,23 +156,29 @@ export const generateLine: Generate = async (b) => {
   );
   const candidate = (await response.json()).candidates?.[0];
   if (candidate?.finishReason !== 'STOP') throw Error('Incomplete commentary');
-  const value = JSON.parse(
+  const result = JSON.parse(
     candidate.content.parts
       .filter((p: { thought?: boolean }) => !p.thought)
       .map((p: { text: string }) => p.text)
       .join(''),
   );
-  const parts = Object.entries(choices).map(([k, allowed]) => {
-    if (!allowed.includes(value[k])) throw Error('Unsupported commentary');
-    return value[k] as string;
+  return balls.map((b, i) => {
+    const value = result?.['ball' + i];
+    if (!value) throw Error('Missing commentary');
+    const parts = Object.entries(options(b)).map(([k, allowed]) => {
+      if (!allowed.includes(value[k])) throw Error('Unsupported commentary');
+      return value[k] as string;
+    });
+    const line = parts
+      .filter(Boolean)
+      .join(' ')
+      .replaceAll('{batter}', b.batter_id)
+      .replaceAll('{bowler}', b.bowler_id);
+    return { line, model };
   });
-  const line = parts
-    .filter(Boolean)
-    .join(' ')
-    .replaceAll('{batter}', b.batter_id)
-    .replaceAll('{bowler}', b.bowler_id);
-  return { line, model };
-};
+}
+export const generateLine: Generate = async (b) =>
+  (await generateBatch([b]))[0];
 
 export async function processOne(
   pool: Pool,
@@ -156,43 +186,60 @@ export async function processOne(
   generate: Generate,
   notify: (line: Line) => void,
 ) {
+  return processBatch(pool, id, async ([b]) => [await generate(b)], notify, 1);
+}
+
+export async function processBatch(
+  pool: Pool,
+  id: string,
+  generate: typeof generateBatch,
+  notify: (line: Line) => void,
+  limit = 8,
+) {
   // One atomic claim. Its attempt number fences off stale workers after lease expiry.
-  const {
-    rows: [job],
-  } = await pool.query(
+  const { rows: jobs } = await pool.query(
     `WITH due AS (
     SELECT seq FROM jobs WHERE kind='commentary' AND match_id=$1 AND
     ((status='pending' AND available_at<=now()) OR (status='running' AND lease_until<=now()))
-    ORDER BY available_at,seq LIMIT 1 FOR UPDATE SKIP LOCKED
+    ORDER BY available_at,seq LIMIT $2 FOR UPDATE SKIP LOCKED
   ) UPDATE jobs j SET status='running',lease_until=now()+interval '25 seconds',attempts=j.attempts+1
   FROM due,balls b WHERE j.kind='commentary' AND j.match_id=$1 AND j.seq=due.seq
   AND b.match_id=j.match_id AND b.seq=j.seq
   RETURNING j.seq,j.attempts,b.batter_id,b.bowler_id,b.bat_runs,b.extras,b.kind,b.wicket`,
-    [id],
+    [id, limit],
   );
-  if (!job) return false;
-  const key = [id, job.seq, job.attempts];
-  let output;
+  if (!jobs.length) return false;
+  let outputs;
   try {
-    output = await generate(job);
+    outputs = await generate(jobs);
+    if (outputs.length !== jobs.length) throw Error('Incomplete batch');
   } catch (error) {
-    const delay = Math.min(600, 5 * 2 ** Math.min(job.attempts - 1, 7));
-    await pool.query(
-      `UPDATE jobs SET status='pending',lease_until=NULL,available_at=now()+$4*interval '1 second'
+    await Promise.all(
+      jobs.map(async (job) => {
+        const key = [id, job.seq, job.attempts];
+        const delay = Math.min(600, 5 * 2 ** Math.min(job.attempts - 1, 7));
+        await pool.query(
+          `UPDATE jobs SET status='pending',lease_until=NULL,available_at=now()+$4*interval '1 second'
       WHERE kind='commentary' AND match_id=$1 AND seq=$2 AND attempts=$3 AND status='running'`,
-      [...key, delay],
+          [...key, delay],
+        );
+      }),
     );
     throw error;
   }
-  const saved = await pool.query(
-    `WITH owned AS (
+  for (const [i, job] of jobs.entries()) {
+    const key = [id, job.seq, job.attempts];
+    const output = outputs[i];
+    const saved = await pool.query(
+      `WITH owned AS (
     UPDATE jobs SET status='done',lease_until=NULL WHERE kind='commentary' AND match_id=$1
     AND seq=$2 AND attempts=$3 AND status='running' RETURNING match_id,seq
   ) INSERT INTO commentary(match_id,seq,line,model) SELECT match_id,seq,$4,$5 FROM owned ON CONFLICT DO NOTHING`,
-    [...key, output.line, output.model],
-  );
-  if (saved.rowCount)
-    notify({ matchId: id, ballSeq: Number(job.seq), line: output.line });
+      [...key, output.line, output.model],
+    );
+    if (saved.rowCount)
+      notify({ matchId: id, ballSeq: Number(job.seq), line: output.line });
+  }
   return true;
 }
 
@@ -203,19 +250,25 @@ export function startCommentary(app: FastifyInstance, pool: Pool) {
     return;
   }
   let stopped = false,
-    active = 0,
+    active = false,
+    quotaFailures = 0,
     resume = 0;
   const timer = setInterval(() => {
-    if (stopped || active >= 3 || Date.now() < resume) return;
-    active++;
-    void processOne(pool, 'demo', generateLine, (line) =>
+    if (stopped || active || Date.now() < resume) return;
+    active = true;
+    // Accumulate about four balls between starts. Spare capacity drains old jobs.
+    resume = Date.now() + 10000;
+    void processBatch(pool, 'demo', generateBatch, (line) =>
       app.server.emit('krik:line', line),
     )
+      .then((worked) => {
+        if (worked) quotaFailures = 0;
+      })
       .catch((error) => {
         const provider = error instanceof ProviderError ? error : undefined;
         const delay =
           provider?.status === 429
-            ? 30000
+            ? Math.min(600000, 30000 * 2 ** Math.min(quotaFailures++, 5))
             : provider?.status === 503
               ? 1000
               : 10000;
@@ -229,7 +282,7 @@ export function startCommentary(app: FastifyInstance, pool: Pool) {
         );
       })
       .finally(() => {
-        active--;
+        active = false;
       });
   }, 500);
   app.addHook('onClose', async () => {

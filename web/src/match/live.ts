@@ -57,6 +57,17 @@ function mergeMessages(current:ChatMessage[],incoming:ChatMessage[]){
   const byId=new Map([...current,...incoming].map(m=>[m.id,m]));
   return [...byId.values()].sort((a,b)=>a.id.length-b.id.length || a.id.localeCompare(b.id)).slice(-50);
 }
+// One small public demo cycle. Never persist chat, user, picks or credentials.
+const savedKey = 'krikbuzz:demo:score:v1';
+function savedScore(): Snapshot | undefined {
+  try {
+    const value: Snapshot = JSON.parse(localStorage.getItem(savedKey) ?? 'null');
+    if (value?.teams?.length === 2 && Array.isArray(value.balls) &&
+      value.balls.length && Number.isSafeInteger(value.lastSeq) &&
+      value.balls.every((b,i) => b.matchId === 'demo' && b.score &&
+        b.seq === value.lastSeq - value.balls.length + i + 1)) return value;
+  } catch { /* Storage may be unavailable. */ }
+}
 export function useLive() {
   const [messages,setMessages]=useState<ChatMessage[]>([]);
   const [chatStatus,setChatStatus]=useState('Loading chat…');
@@ -64,6 +75,14 @@ export function useLive() {
   const [data, setData] = useState<Snapshot>();
   const [status, setStatus] = useState<Status>('Connecting');
   const [board, setBoard] = useState<Rank[]>();
+  useEffect(() => {
+    if (!data?.balls.length || status !== 'Live') return;
+    try {
+      const {teams, balls, lastSeq} = data;
+      if ((savedScore()?.balls.at(-1)?.createdAtMs ?? 0) > balls.at(-1)!.createdAtMs) return;
+      localStorage.setItem(savedKey, JSON.stringify({teams, balls, lastSeq}));
+    } catch { /* Storage exhaustion must never interrupt socket updates. */ }
+  }, [data, status]);
   const [attempt, retry] = useState(0);
   useEffect(() => {
     let disposed = false,
@@ -92,6 +111,10 @@ export function useLive() {
     function schedule() {
       if (disposed) return;
       reset();
+      if (!current) {
+        current = savedScore();
+        if (current) setData(current);
+      }
       if (!navigator.onLine) {
         setStatus('Offline');
         return;
@@ -107,7 +130,7 @@ export function useLive() {
       reset();
       const version = generation;
       if (!navigator.onLine) {
-        setStatus('Offline');
+        schedule();
         return;
       }
       try {
@@ -138,6 +161,7 @@ export function useLive() {
           if (disposed || version !== generation) return;
           target = matches.find((m: { id: string }) => m.id === 'demo').lastSeq;
           if (target < current.lastSeq) {
+            try { localStorage.removeItem(savedKey); } catch { /* no storage */ }
             current = undefined;
             throw Error();
           }

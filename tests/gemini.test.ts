@@ -22,3 +22,11 @@ it.each([403, 429])('avoids retry storms on HTTP %s', async (status) => {
   ).rejects.toMatchObject({ status, retryMs: 60000 });
   expect(mock).toHaveBeenCalledTimes(1);
 });
+it('does not immediately repeat a 429 without retry headers', async () => {
+  const mock = vi.fn(async () => new Response(null, { status: 429 }));
+  vi.stubGlobal('fetch', mock);
+  await expect(
+    gemini('https://example.invalid', {}, 4000),
+  ).rejects.toMatchObject({ status: 429 });
+  expect(mock).toHaveBeenCalledTimes(1);
+});

@@ -41,7 +41,7 @@ export async function gemini(
         retryDelay(result.headers.get('retry-after')),
       );
       await result.body?.cancel().catch(() => {});
-      if (![408, 429, 500, 502, 503, 504].includes(result.status)) break;
+      if (![408, 500, 502, 503, 504].includes(result.status)) break;
     } catch {
       error = new ProviderError(0);
     }

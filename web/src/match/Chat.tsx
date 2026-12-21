@@ -158,7 +158,7 @@ export function Chat({
           </small>
         </form>
       ) : (
-        <button className="primary" onClick={signIn}>
+        <button className="primary" disabled={!live} onClick={signIn}>
           Sign in to chat
         </button>
       )}

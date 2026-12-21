@@ -176,7 +176,7 @@ export async function resolveIntent(
     return unsupported;
   let choice: Choice | undefined;
   try {
-    choice = await parse(question);
+    if (!fallback) choice = await parse(question);
   } catch {
     /* Only deterministic matches survive an outage. */
   }

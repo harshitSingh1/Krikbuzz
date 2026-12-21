@@ -361,17 +361,17 @@ export function App() {
           >
             {dark ? <Sun /> : <Moon />}
           </button>
-          <Account
+          {status !== 'Offline' && <Account
             session={session}
             setSession={setSession}
             trigger={trigger}
-          />
+          />}
         </div>
       </header>
       <main className="container">
         <div className="heading">
           <h1>Match centre</h1>
-          <Ask/>
+          {status !== 'Offline' && <Ask/>}
           <span role="status" className={status === 'Live' ? 'online' : ''}>
             <Radio size={16} />
             {status}
@@ -380,7 +380,7 @@ export function App() {
         {!['Connecting', 'Live', 'Catching up'].includes(status) && (
           <div className="notice">
             {b
-              ? 'Showing the last received score.'
+              ? 'Last ball · ' + new Date(b.createdAtMs).toLocaleString()
               : 'Waiting for a connection.'}
             <button onClick={retry}>
               <RefreshCw size={15} /> Retry
@@ -406,7 +406,7 @@ export function App() {
         </div>
         {b && s && data ? (
           <>
-            <section className="hero" aria-label="Live score" data-seq={b.seq}>
+            <section className="hero" aria-label={status === 'Live' ? 'Live score' : 'Last received score'} data-seq={b.seq}>
               <div className="sky">
                 <Flight />
                 <div className="score">

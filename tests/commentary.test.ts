@@ -3,6 +3,8 @@ import { database } from '../server/database.js';
 import { tick } from '../server/tick.js';
 import {
   generateLine,
+  generateBatch,
+  processBatch,
   processOne,
   vocabulary,
   type Line,
@@ -27,9 +29,11 @@ it('only accepts event-compatible Gemini output and inserts stored names', async
             parts: [
               {
                 text: JSON.stringify({
-                  subject: '{batter}',
-                  call: 'Four!',
-                  action,
+                  ball0: {
+                    subject: '{batter}',
+                    call: 'Four!',
+                    action,
+                  },
                 }),
               },
             ],
@@ -125,6 +129,16 @@ it('keeps ticking during delayed inference, fences claims and retries failed job
       (await pool.query('SELECT * FROM commentary WHERE match_id=$1', [id]))
         .rowCount,
     ).toBe(2);
+    for (const n of [3, 4]) {
+      await tick(pool, id, 1, true);
+      await enqueue(n);
+    }
+    const batch = vi.fn(async (events: (typeof ball)[]) =>
+      Promise.all(events.map(() => generate())),
+    );
+    await processBatch(pool, id, batch, notify);
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(sent.map((m) => m.ballSeq).sort()).toEqual([1, 2, 3, 4]);
   } finally {
     try {
       for (const table of ['jobs', 'commentary', 'balls', 'overs'])
@@ -135,3 +149,45 @@ it('keeps ticking during delayed inference, fences claims and retries failed job
     }
   }
 }, 12000);
+it('uses one request for two deliveries and rejects swapped output', async () => {
+  vi.stubEnv('GEMINI_API_KEY', 'test-only');
+  const four = {
+    call: 'Four!',
+    subject: '{batter}',
+    action: 'finds the boundary for four.',
+  };
+  const wide = {
+    call: 'Wide!',
+    subject: '{bowler}',
+    action: 'concedes a wide.',
+  };
+  const reply = (ball0: object, ball1: object) =>
+    Response.json({
+      candidates: [
+        {
+          finishReason: 'STOP',
+          content: { parts: [{ text: JSON.stringify({ ball0, ball1 }) }] },
+        },
+      ],
+    });
+  const mock = vi
+    .fn()
+    .mockResolvedValueOnce(reply(four, wide))
+    .mockResolvedValueOnce(reply(wide, four));
+  vi.stubGlobal('fetch', mock);
+  const input = [ball, { ...ball, kind: 'wide', bat_runs: 0, extras: 1 }];
+  try {
+    const result = await generateBatch(input);
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(result.map((r) => r.line)).toEqual([
+      'Four! Delhi #2 finds the boundary for four.',
+      'Wide! Mumbai #8 concedes a wide.',
+    ]);
+    await expect(generateBatch(input)).rejects.toThrow(
+      'Unsupported commentary',
+    );
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
