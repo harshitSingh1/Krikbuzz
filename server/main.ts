@@ -1,3 +1,4 @@
+import {startCommentary} from './commentary.js';
 import {attachHub} from './hub.js';
 import {simulate} from './tick.js';
 import {existsSync} from 'node:fs';
@@ -15,6 +16,7 @@ try {
     await app.register(serveStatic,{root:resolve('web/dist')});
   }
   const wake=attachHub(app,pool);
+  startCommentary(app,pool);
   await app.listen({port:Number(process.env.PORT ?? 3100),host:process.env.NODE_ENV==='production'?'0.0.0.0':'127.0.0.1'});
   const stop=simulate(pool,wake);
   for (const signal of ['SIGINT','SIGTERM'] as const) {

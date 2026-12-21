@@ -168,6 +168,7 @@ function Feed({ balls }: { balls: Ball[] }) {
             <Chip ball={b} />
             <div className="note">
               <strong>{summarize(b)}</strong>
+              {b.commentary && <p className="aiLine"><b>AI</b> {b.commentary}</p>}
               <small>
                 {b.bowler} to {b.batter}
               </small>

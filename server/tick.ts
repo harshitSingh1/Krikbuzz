@@ -1,3 +1,4 @@
+import {enabled} from './commentary.js';
 import {settle} from './picks.js';
 import type {Pool} from 'pg';
 import {advance,opening,randomDelivery} from './cricket.js';
@@ -36,6 +37,9 @@ export async function tick(pool:Pool, id='demo', delivery?:Outcome, manual=false
       delivery_in_over,batter_id,bowler_id,kind,bat_runs,extras,wicket,score_after)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING created_at`,
       [...key,seq,b.deliveryInOver,b.batter,b.bowler,b.kind,b.batRuns,b.extras,b.wicket,b.score]);
+    if (id==='demo' && enabled()) {
+      await c.query("INSERT INTO jobs(kind,match_id,seq) VALUES ('commentary',$1,$2)",[id,seq]);
+    }
     await c.query(`UPDATE matches SET cycle=$2,innings=$3,last_seq=$4,score=$5,
       next_due_at=$6::timestamptz + interval '2400 milliseconds' WHERE id=$1`,
       [id,b.cycle,b.innings,seq,b.score,ball.created_at]);

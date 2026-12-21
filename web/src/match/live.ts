@@ -26,6 +26,7 @@ export type Rank = {
 };
 export type Ball = {
   nextPrediction: TargetOver;
+  commentary?: string;
   type: 'ball';
   seq: number;
   matchId: string;
@@ -73,6 +74,15 @@ export function useLive() {
       failures = 0,
       generation = 0;
     const abort = new AbortController();
+    const lines = new Map<number,string>();
+    function applyLines(items:{ballSeq:number;line:string}[]) {
+      if(!current)return;
+      for(const item of items)lines.set(item.ballSeq,item.line);
+      for(const seq of lines.keys())if(seq<current.lastSeq-160)lines.delete(seq);
+      const balls=current.balls.map(b=>lines.has(b.seq)?{...b,commentary:lines.get(b.seq)}:b);
+      current={...current,balls};
+      setData(current);
+    }
     function reset() {
       generation++;
       clearTimeout(scheduled);
@@ -145,6 +155,12 @@ export function useLive() {
         let through = -1;
         ws.onopen = () => {
           if(version!==generation)return;
+          void fetch('/api/matches/demo/commentary',{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(8000)])})
+            .then(async res=>{
+              if(!res.ok)return;
+              const result=await res.json();
+              if(version===generation)applyLines(result.lines);
+            }).catch(()=>{/* Ball descriptions remain available. */});
           setChatStatus('Loading chat…');
           void fetch('/api/matches/demo/chat',{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(8000)])})
             .then(async response=>{
@@ -174,6 +190,10 @@ export function useLive() {
           if (disposed || version !== generation || !current) return;
           try {
             const message = JSON.parse(event.data);
+            if(message.type==='commentary'&&message.matchId==='demo'){
+              applyLines([message]);
+              return;
+            }
             if(message.type==='chat'&&message.matchId==='demo'){
               setMessages(old=>mergeMessages(old,[message.message]));
               return;
@@ -193,6 +213,7 @@ export function useLive() {
             )
               return;
             if (b.seq !== current.lastSeq + 1) throw Error();
+            if(lines.has(b.seq))b.commentary=lines.get(b.seq);
             const previous = current.balls.at(-1);
             const balls =
               previous?.cycle === b.cycle ? [...current.balls, b] : [b];

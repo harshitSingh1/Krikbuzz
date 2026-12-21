@@ -1,3 +1,4 @@
+import {commentaryRoute} from './commentary.js';
 import {chatRoutes} from './chat.js';
 import {moderate,type Moderator} from './moderation.js';
 import {predictionRoutes} from './predictions.js';
@@ -17,6 +18,7 @@ export function createApp(pool: Pool, logger=false, review:Moderator=moderate) {
   });
   app.register(rateLimit,{global:false});
   app.register(async scoped=>{authRoutes(scoped,pool);});
+  commentaryRoute(app,pool);
   chatRoutes(app,pool,review);
   predictionRoutes(app,pool);
   historyRoute(app,pool);

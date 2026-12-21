@@ -1,3 +1,4 @@
+import type {Line} from './commentary.js';
 import type {ChatMessage} from './chat.js';
 import {leaderboard} from './predictions.js';
 import {Socket} from 'node:net';
@@ -18,6 +19,14 @@ export function attachHub(app:FastifyInstance,pool:Pool) {
       peer.socket.send(frame);
     }
   }
+  function broadcastLine(line:Line){
+    const frame=JSON.stringify({type:'commentary',...line});
+    for(const peer of peers){
+      if(peer.id===line.matchId && peer.socket.readyState===WebSocket.OPEN && peer.socket.bufferedAmount<512*1024)
+        peer.socket.send(frame);
+    }
+  }
+  app.server.on('krik:line',broadcastLine);
   app.server.on('krik:chat',broadcastChat);
   let active=false, pending=false, closing=false;
 
@@ -114,6 +123,7 @@ export function attachHub(app:FastifyInstance,pool:Pool) {
   },20000);
   app.addHook('preClose',async ()=>{
     closing=true;
+    app.server.off('krik:line',broadcastLine);
     app.server.off('krik:chat',broadcastChat);
     clearInterval(repair);
     clearInterval(heartbeat);
