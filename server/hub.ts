@@ -1,3 +1,4 @@
+import {attachRelay} from './relay.js';
 import type {Line} from './commentary.js';
 import type {ChatMessage} from './chat.js';
 import {leaderboard} from './predictions.js';
@@ -8,7 +9,7 @@ import {WebSocket,WebSocketServer} from 'ws';
 import {cursor,head,page} from './history.js';
 
 type Peer = {socket:WebSocket; id:string; last:number; alive:boolean; stalled:number};
-export function attachHub(app:FastifyInstance,pool:Pool) {
+export function attachHub(app:FastifyInstance,pool:Pool,redis?:{url:string;channel:string}) {
   const wss=new WebSocketServer({noServer:true,perMessageDeflate:false,maxPayload:4096});
   const peers=new Set<Peer>();
   function broadcastChat(message:ChatMessage){
@@ -26,8 +27,7 @@ export function attachHub(app:FastifyInstance,pool:Pool) {
         peer.socket.send(frame);
     }
   }
-  app.server.on('krik:line',broadcastLine);
-  app.server.on('krik:chat',broadcastChat);
+
   let active=false, pending=false, closing=false;
 
   // Group equally caught-up sockets. A single ordered database page serves each group.
@@ -123,12 +123,11 @@ export function attachHub(app:FastifyInstance,pool:Pool) {
   },20000);
   app.addHook('preClose',async ()=>{
     closing=true;
-    app.server.off('krik:line',broadcastLine);
-    app.server.off('krik:chat',broadcastChat);
+
     clearInterval(repair);
     clearInterval(heartbeat);
     for (const p of peers) p.socket.terminate();
     wss.close();
   });
-  return wake;
+  return attachRelay(app,pool,{ball:wake,line:broadcastLine,chat:broadcastChat},redis?.url,redis?.channel);
 }

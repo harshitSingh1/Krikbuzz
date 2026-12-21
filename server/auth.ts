@@ -73,6 +73,7 @@ export function authRoutes(app:FastifyInstance,pool:Pool) {
     if (!user) return reply.code(401).send({error:'UNAUTHORIZED'});
     if (user.role!=='admin') return reply.code(403).send({error:'FORBIDDEN'});
     const ok=await tick(pool,req.params.id,undefined,true);
+    if (ok) app.server.emit('krik:ball');
     if (!ok) return reply.code(404).send({error:'MATCH_NOT_FOUND'});
     return {status:'ok'};
   });

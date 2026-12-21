@@ -2,6 +2,17 @@
 import assert from 'node:assert/strict';
 import {setTimeout as sleep} from 'node:timers/promises';
 const base=new URL(process.argv[2]??'http://127.0.0.1:3100').origin;
+const second=process.argv[4]?new URL(process.argv[4]).origin:undefined;
+async function relayStatus(){
+  const pair=await Promise.all([base,second].map(async origin=>{
+    const response=await fetch(origin+'/api/realtime',{signal:AbortSignal.timeout(5000)});
+    assert.equal(response.status,200);
+    return response.json();
+  }));
+  assert.notEqual(pair[0].instance,pair[1].instance,'Expected two separate servers');
+  assert(pair.every(r=>r.mode==='redis'),'Redis must be ready on both servers');
+  return pair;
+}
 const total=Number(process.argv[3]??6);
 assert(Number.isInteger(total)&&total>=5&&total<=300);
 const get=async path=>{
@@ -12,8 +23,8 @@ const get=async path=>{
 const head=async()=> (await get('matches')).matches.find(m=>m.id==='demo').lastSeq;
 const peers=[];
 let failure;
-function connect(last) {
-  const ws=new WebSocket(base.replace(/^http/,'ws')+'/ws?matchId=demo&since='+last);
+function connect(last,origin=base) {
+  const ws=new WebSocket(origin.replace(/^http/,'ws')+'/ws?matchId=demo&since='+last);
   const p={ws,last,closed:false,records:new Map()};
   peers.push(p);
   ws.onerror=()=>{failure=Error('Socket error');};
@@ -42,8 +53,9 @@ async function wait(fn,limit=12000){
 }
 try {
   assert.deepEqual(await get('health'),{status:'ok'});
+  const before=second?await relayStatus():undefined;
   const seed=await head();
-  const fans=Array.from({length:50},()=>connect(seed));
+  const fans=Array.from({length:50},(_,i)=>connect(seed,i%2?second:base));
   await wait(()=>fans.every(p=>p.ws.readyState===1));
   const start=await head();
   const extra=connect(start);
@@ -52,7 +64,7 @@ try {
   stop(extra);
   await wait(()=>fans[0].last>=saved+3);
   const replayed=(await head())-saved;
-  const returned=connect(saved);
+  const returned=connect(saved,second);
   const end=start+total;
   await wait(()=>fans.every(p=>p.last>=end)&&returned.last>=Math.max(end,saved+replayed+1),total*3200+8000);
   const {balls}=await get('matches/demo/balls?since='+start);
@@ -73,6 +85,12 @@ try {
       if (latency>worst) { worst=latency; worstSeq=b.seq; }
       min=Math.min(min,when-b.createdAtMs);
     }
+  }
+  if(before){
+    const after=await relayStatus();
+    const received=after.map((r,i)=>r.receivedBalls-before[i].receivedBalls);
+    assert(received[0]+received[1]>0,'No cross-instance Redis ball notices received');
+    console.log('PASS: 25 clients per server, replay switched servers, Redis notices received',received);
   }
   samples.sort((a,b)=>a-b);
   const p99Ms=samples[Math.ceil(samples.length*.99)-1];
