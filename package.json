@@ -4,6 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "pretest": "node --env-file=.env scripts/check-db.mjs",
     "test": "node --env-file=.env node_modules/vitest/vitest.mjs run",
     "build:server": "tsc -p tsconfig.server.json",
     "build": "npm run build:server && npm --prefix web run build",

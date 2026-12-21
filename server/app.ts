@@ -1,3 +1,4 @@
+import {checkSchema} from './schema.js';
 import {pushRoutes} from './push.js';
 import {summaryRoute} from './summary.js';
 import {askRoute} from './ask.js';
@@ -30,8 +31,8 @@ export function createApp(pool: Pool, logger=false, review:Moderator=moderate) {
   app.get('/api/health', async () => ({status:'ok'}));
   app.get('/api/ready', async (_, reply) => {
     try {
-      const result = await pool.query("SELECT id FROM matches WHERE id='demo'");
-      if (result.rowCount === 1) return {status:'ready'};
+      await checkSchema(pool);
+      return {status:'ready'};
     } catch { /* Do not expose connection details. */ }
     return reply.code(503).send({status:'unavailable'});
   });

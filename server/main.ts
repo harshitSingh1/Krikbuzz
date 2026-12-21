@@ -1,3 +1,4 @@
+import {checkSchema,databaseHint} from './schema.js';
 import {startPush} from './push.js';
 import {startSummaries} from './summary.js';
 import {startCommentary} from './commentary.js';
@@ -13,7 +14,7 @@ const pool = database();
 const app = createApp(pool,true);
 app.addHook('onClose', async () => { await pool.end(); });
 try {
-  await pool.query('SELECT id FROM matches LIMIT 1');
+  await checkSchema(pool);
   if (existsSync('web/dist/index.html')) {
     await app.register(serveStatic,{root:resolve('web/dist')});
   }
@@ -29,7 +30,7 @@ try {
 } catch (err) {
   if((err as NodeJS.ErrnoException).code==='EADDRINUSE'){
     console.error('Port '+(process.env.PORT??3100)+' is already in use. Check the running server before starting another copy.');
-  }else console.error('Startup failed. Check migrations, DATABASE_URL and port.', (err as NodeJS.ErrnoException).code);
+  }else console.error('Startup failed.', databaseHint(err));
   await app.close();
   process.exitCode=1;
 }
