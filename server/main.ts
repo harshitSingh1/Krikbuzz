@@ -1,3 +1,5 @@
+import {attachHub} from './hub.js';
+import {simulate} from './tick.js';
 import {existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import serveStatic from '@fastify/static';
@@ -12,9 +14,11 @@ try {
   if (existsSync('web/dist/index.html')) {
     await app.register(serveStatic,{root:resolve('web/dist')});
   }
+  const wake=attachHub(app,pool);
   await app.listen({port:Number(process.env.PORT ?? 3100),host:process.env.NODE_ENV==='production'?'0.0.0.0':'127.0.0.1'});
+  const stop=simulate(pool,wake);
   for (const signal of ['SIGINT','SIGTERM'] as const) {
-    process.once(signal, () => { void app.close(); });
+    process.once(signal, () => { stop(); void app.close(); });
   }
 } catch (err) {
   console.error('Startup failed. Check migrations, DATABASE_URL and port.', (err as NodeJS.ErrnoException).code);

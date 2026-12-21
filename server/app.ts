@@ -1,11 +1,14 @@
+import {historyRoute} from './history.js';
+import {opening,teams} from './cricket.js';
 import Fastify from 'fastify';
 import type {Pool} from 'pg';
 
-export function createApp(pool: Pick<Pool,'query'>, logger=false) {
+export function createApp(pool: Pool, logger=false) {
   const app = Fastify({logger, bodyLimit: 16384});
   app.addHook('onSend', async (request, reply) => {
     if (request.url.startsWith('/api/')) reply.header('Cache-Control','no-store');
   });
+  historyRoute(app,pool);
   app.get('/api/health', async () => ({status:'ok'}));
   app.get('/api/ready', async (_, reply) => {
     try {
@@ -16,7 +19,7 @@ export function createApp(pool: Pick<Pool,'query'>, logger=false) {
   });
   app.get('/api/matches', async () => {
     const {rows} = await pool.query('SELECT id, cycle, innings, last_seq, score FROM matches ORDER BY id');
-    return {matches: rows.map(({last_seq,...row}) => ({...row,lastSeq:Number(last_seq)}))};
+    return {matches: rows.map(({last_seq,...row}) => ({...row,teams,score:Number(last_seq)===0?opening():row.score,lastSeq:Number(last_seq)}))};
   });
   app.setErrorHandler((error: Error,request,reply) => {
     request.log.error({name:error.name}, 'Request failed');
