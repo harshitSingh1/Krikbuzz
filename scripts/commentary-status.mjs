@@ -12,6 +12,20 @@ try {
     FROM jobs j JOIN balls b USING(match_id,seq) LEFT JOIN commentary c USING(match_id,seq)
     WHERE j.kind='commentary' AND j.match_id='demo' GROUP BY j.status ORDER BY j.status`);
   console.table(summary.rows);
+  console.table(
+    (
+      await pool.query(
+        `SELECT model,cache_hit,count(*) AS recent_lines FROM (SELECT model,cache_hit FROM commentary WHERE match_id='demo' ORDER BY seq DESC LIMIT 100) recent GROUP BY model,cache_hit`,
+      )
+    ).rows,
+  );
+  console.table(
+    (
+      await pool.query(
+        `SELECT cycle,innings,model,cache_hit,highlights FROM summaries WHERE match_id='demo' ORDER BY cycle DESC,innings DESC LIMIT 2`,
+      )
+    ).rows,
+  );
   if (seq) {
     const detail = await pool.query(
       `SELECT b.seq,j.status,j.attempts, c.seq IS NOT NULL AS stored,

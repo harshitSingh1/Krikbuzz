@@ -1,3 +1,4 @@
+import {Recap} from './Recap';
 import {Ask} from './Ask';
 import {Chat} from './Chat';
 import { useState, useRef } from 'react';
@@ -462,6 +463,7 @@ export function App() {
                 </b>
               </div>
             </section>
+            <Recap ball={b} live={status === "Live"} />
             <Predictions
               key={session?.user.id ?? 'guest'}
               session={session}

@@ -1,3 +1,4 @@
+import { modelName, remember } from './cached.js';
 import { gemini, ProviderError } from './gemini.js';
 import type { Pool } from 'pg';
 import type { FastifyInstance } from 'fastify';
@@ -192,7 +193,9 @@ export async function processOne(
 export async function processBatch(
   pool: Pool,
   id: string,
-  generate: typeof generateBatch,
+  generate: (
+    events: Delivery[],
+  ) => Promise<{ model: string; line: string; cacheHit?: boolean }[]>,
   notify: (line: Line) => void,
   limit = 8,
 ) {
@@ -234,8 +237,8 @@ export async function processBatch(
       `WITH owned AS (
     UPDATE jobs SET status='done',lease_until=NULL WHERE kind='commentary' AND match_id=$1
     AND seq=$2 AND attempts=$3 AND status='running' RETURNING match_id,seq
-  ) INSERT INTO commentary(match_id,seq,line,model) SELECT match_id,seq,$4,$5 FROM owned ON CONFLICT DO NOTHING`,
-      [...key, output.line, output.model],
+  ) INSERT INTO commentary(match_id,seq,line,model,cache_hit) SELECT match_id,seq,$4,$5,$6 FROM owned ON CONFLICT DO NOTHING`,
+      [...key, output.line, output.model, output.cacheHit ?? false],
     );
     if (saved.rowCount)
       notify({ matchId: id, ballSeq: Number(job.seq), line: output.line });
@@ -256,10 +259,13 @@ export function startCommentary(app: FastifyInstance, pool: Pool) {
   const timer = setInterval(() => {
     if (stopped || active || Date.now() < resume) return;
     active = true;
-    // Accumulate about four balls between starts. Spare capacity drains old jobs.
-    resume = Date.now() + 10000;
-    void processBatch(pool, 'demo', generateBatch, (line) =>
-      app.server.emit('krik:line', line),
+    const fresh = process.env.AI_FRESH_PER_BALL === 'true';
+    if (fresh) resume = Date.now() + 10000;
+    void processBatch(
+      pool,
+      'demo',
+      fresh ? generateBatch : (events) => cachedLines(pool, events),
+      (line) => app.server.emit('krik:line', line),
     )
       .then((worked) => {
         if (worked) quotaFailures = 0;
@@ -300,6 +306,70 @@ export function commentaryRoute(app: FastifyInstance, pool: Pool) {
     return {
       enabled: enabled(),
       lines: rows.map((r) => ({ ballSeq: Number(r.n), line: r.line })),
+    };
+  });
+}
+
+function keyFor(b: Delivery) {
+  return (
+    'delivery:v1:' + JSON.stringify([b.kind, b.bat_runs, b.extras, b.wicket])
+  );
+}
+function valid(b: Delivery, line: string) {
+  const [calls, subjects, actions] = vocabulary(b);
+  return ['', ...calls].some((call) =>
+    subjects.some((subject) =>
+      actions.some(
+        (action) => [call, subject, action].filter(Boolean).join(' ') === line,
+      ),
+    ),
+  );
+}
+// Identical model inputs share wording. Names never enter the cache.
+export async function cachedLines(
+  pool: Pool,
+  balls: Delivery[],
+  generate = generateBatch,
+) {
+  const model = modelName();
+  const keys = balls.map(keyFor);
+  const { rows } = await pool.query(
+    'SELECT input_key,output FROM ai_cache WHERE model=$1 AND input_key=ANY($2::text[])',
+    [model, keys],
+  );
+  const lines = new Map<string, string>(
+    rows.map((row) => [row.input_key, row.output]),
+  );
+  const missing = new Map<string, Delivery>();
+  balls.forEach((b, i) => {
+    if (!lines.has(keys[i]))
+      missing.set(keys[i], {
+        ...b,
+        batter_id: '{batter}',
+        bowler_id: '{bowler}',
+      });
+  });
+  const fresh = new Set<number>();
+  if (missing.size) {
+    const events = [...missing.values()];
+    const results = await generate(events);
+    for (const [i, key] of [...missing.keys()].entries()) {
+      const line = results[i]?.line;
+      if (!valid(events[i], line)) throw Error('Invalid commentary template');
+      await remember(pool, model, key, line);
+      fresh.add(keys.indexOf(key));
+      lines.set(key, line);
+    }
+  }
+  return balls.map((b, i) => {
+    const template = lines.get(keys[i])!;
+    if (!valid(b, template)) throw Error('Invalid cached commentary');
+    return {
+      model,
+      cacheHit: !fresh.has(i),
+      line: template
+        .replaceAll('{batter}', b.batter_id)
+        .replaceAll('{bowler}', b.bowler_id),
     };
   });
 }

@@ -39,6 +39,7 @@ export async function tick(pool:Pool, id='demo', delivery?:Outcome, manual=false
       [...key,seq,b.deliveryInOver,b.batter,b.bowler,b.kind,b.batRuns,b.extras,b.wicket,b.score]);
     if (id==='demo' && enabled()) {
       await c.query("INSERT INTO jobs(kind,match_id,seq) VALUES ('commentary',$1,$2)",[id,seq]);
+      if (b.score.finished) await c.query("INSERT INTO jobs(kind,match_id,seq) VALUES ('summary',$1,$2)",[id,seq]);
     }
     await c.query(`UPDATE matches SET cycle=$2,innings=$3,last_seq=$4,score=$5,
       next_due_at=$6::timestamptz + interval '2400 milliseconds' WHERE id=$1`,

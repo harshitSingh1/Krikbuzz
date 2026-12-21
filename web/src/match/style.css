@@ -813,3 +813,12 @@ input {
   font-size: 11px;
   border-radius: 5px;
 }
+
+.recap { margin-top: 14px; padding: 0 16px; }
+.recap details + details { border-top: 1px solid var(--line); }
+.recap summary { cursor: pointer; padding: 13px 0; color: var(--ink); font-weight: 700; font-size: 14px; }
+.recap svg { vertical-align: middle; margin-right: 4px; }
+.recap ol { margin: 0; padding-left: 22px; }
+.recap li { padding: 3px; }
+.recap li::marker { color: var(--ink); font-weight: 700; }
+.recap small { display: block; margin: 8px 0 16px; color: var(--dim); }
