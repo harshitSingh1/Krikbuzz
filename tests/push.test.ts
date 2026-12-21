@@ -67,6 +67,17 @@ it('requires a fan, sends once under contention and revokes a device', async () 
           })
         ).statusCode,
       ).toBe(200);
+    const check = async (payload = sub) =>
+      (
+        await app.inject({ method: 'POST', url: '/api/push/status', payload })
+      ).json();
+    expect(Date.parse((await check()).expiresAt)).toBeGreaterThan(Date.now());
+    expect(
+      await check({
+        ...sub,
+        keys: { ...sub.keys, auth: randomBytes(16).toString('base64url') },
+      }),
+    ).toEqual({ expiresAt: null });
     await pool.query('INSERT INTO matches(id) VALUES($1)', [id]);
     await tick(pool, id, 'W', true);
     await pool.query(
@@ -94,6 +105,7 @@ it('requires a fan, sends once under contention and revokes a device', async () 
         })
       ).statusCode,
     ).toBe(204);
+    expect(await check()).toEqual({ expiresAt: null });
     expect(
       (
         await pool.query(

@@ -8,7 +8,15 @@ try {
   page.setDefaultTimeout(10000);
   // Use a temporary browser context. No real subscription, fan account or push provider.
   await page.addInitScript(() => {
-    let sub = null;
+    let sub = sessionStorage.getItem('testPush')
+      ? {
+          endpoint: 'fixture',
+          unsubscribe: async () => {
+            sub = null;
+            return true;
+          },
+        }
+      : null;
     window.decision = 'denied';
     Notification.requestPermission = async () => window.decision;
     PushManager.prototype.getSubscription = async () => sub;
@@ -54,8 +62,21 @@ try {
     window.decision = 'granted';
   });
   await button('Wicket alerts · 10 min').click();
+  await page.getByText(/Registered until/).waitFor();
+  await page.evaluate(() => sessionStorage.setItem('testPush', 'yes'));
+  await page.route('**/api/push/status', (route) =>
+    route.fulfill({
+      json: { expiresAt: new Date(Date.now() + 600000).toISOString() },
+    }),
+  );
+  await page.reload();
   await button('Stop wicket alerts').click();
-  await button('Wicket alerts · 10 min').waitFor();
+  await button('Sign in for wicket alerts').waitFor();
+  await page.route('**/api/push/status', (route) =>
+    route.fulfill({ json: { expiresAt: null } }),
+  );
+  await page.reload();
+  await page.getByText(/No active alerts/).waitFor();
   assert(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

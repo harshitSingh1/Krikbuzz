@@ -63,6 +63,19 @@ export function pushRoutes(app: FastifyInstance, pool: Pool) {
     if (!row) return reply.code(409).send({ error: 'SUBSCRIPTION_CONFLICT' });
     return row;
   });
+  // Possession of the browser subscription is required even for this read.
+  app.post('/api/push/status', limited, async (req, reply) => {
+    const parsed = subscription.safeParse(req.body);
+    if (!parsed.success)
+      return reply.code(400).send({ error: 'INVALID_SUBSCRIPTION' });
+    const {
+      rows: [row],
+    } = await pool.query(
+      'SELECT expires_at AS "expiresAt" FROM wicket_subscriptions WHERE endpoint=$1 AND keys=$2 AND expires_at>now()',
+      [parsed.data.endpoint, parsed.data.keys],
+    );
+    return { expiresAt: row?.expiresAt ?? null };
+  });
   // The device can revoke its own subscription even after the fan signs out.
   app.post('/api/push/unsubscribe', limited, async (req, reply) => {
     const parsed = subscription.safeParse(req.body);

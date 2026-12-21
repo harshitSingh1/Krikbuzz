@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Bell, BellOff } from 'lucide-react';
 import type { Session } from './Account';
-const storage = 'krikbuzz:push:expires';
+
 export function Alerts({
   session,
   signIn,
@@ -12,43 +12,96 @@ export function Alerts({
   const [key, setKey] = useState('');
   const [until, setUntil] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState('');
+  const supported =
+    window.isSecureContext &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    'Notification' in window;
+  const [note, setNote] = useState(
+    supported
+      ? ''
+      : 'Wicket alerts need a browser with push support on HTTPS or localhost.',
+  );
   useEffect(() => {
-    if (
-      !window.isSecureContext ||
-      !('serviceWorker' in navigator) ||
-      !('PushManager' in window) ||
-      !('Notification' in window)
-    )
-      return;
-    void fetch('/api/push/key')
-      .then((r) => r.json())
-      .then(async (data) => {
-        if (!data.publicKey) return;
-        const registration = await navigator.serviceWorker.ready;
-        setKey(data.publicKey);
-        const sub = await registration.pushManager.getSubscription();
-        const end = Number(localStorage.getItem(storage));
-        if (sub && end > Date.now()) setUntil(end);
+    if (!supported) return;
+    let stopped = false;
+    const timeout = window.setTimeout(
+      () =>
+        setNote(
+          'Alerts are still loading. Close old match tabs and reopen this page.',
+        ),
+      8000,
+    );
+    async function check() {
+      const r = await fetch('/api/push/key', {
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!r.ok) throw Error();
+      const { publicKey } = await r.json();
+      if (!publicKey) {
+        if (!stopped)
+          setNote('Wicket alerts are not configured on this server.');
+        return;
+      }
+      const registration = await navigator.serviceWorker.ready;
+      if (stopped) return;
+      const sub = await registration.pushManager.getSubscription();
+      if (stopped) return;
+      setNote('');
+      if (sub) {
+        const response = await fetch('/api/push/status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(sub),
+          signal: AbortSignal.timeout(6000),
+        });
+        if (!response.ok) throw Error();
+        const { expiresAt } = await response.json();
+        if (stopped) return;
+        if (expiresAt && Date.parse(expiresAt) > Date.now())
+          setUntil(Date.parse(expiresAt));
+        else setNote('No active alerts. Tap to renew for 10 minutes.');
+      }
+      if (!stopped) setKey(publicKey);
+    }
+    void check()
+      .catch(() => {
+        if (!stopped)
+          setNote('Could not check wicket alerts. Reload to retry.');
       })
-      .catch(() => {});
-  }, []);
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      stopped = true;
+      clearTimeout(timeout);
+    };
+  }, [supported]);
   useEffect(() => {
     if (!until) return;
     const timer = setTimeout(
-      () => setUntil(0),
+      () => {
+        setUntil(0);
+        setNote('Alerts expired. Tap again for another 10 minutes.');
+      },
       Math.max(0, until - Date.now()),
     );
     return () => clearTimeout(timer);
   }, [until]);
-  if (!key) return null;
+  if (!key)
+    return note ? (
+      <div className="alerts">
+        <small role="status">{note}</small>
+      </div>
+    ) : null;
   async function change() {
     if (!until && !session) {
+      setNote('After signing in, tap Wicket alerts to enable notifications.');
       signIn();
       return;
     }
     setBusy(true);
     setNote('');
+    let failure =
+      'Could not reach the browser push service. Check notification permissions and try again.';
     try {
       if (!until && (await Notification.requestPermission()) !== 'granted') {
         setNote('Allow notifications in site settings to get alerts.');
@@ -60,16 +113,22 @@ export function Alerts({
       if (until) {
         if (existing) {
           const body = JSON.stringify(existing);
+          failure =
+            'Could not disable this subscription. Check your browser settings.';
           await existing.unsubscribe();
-          await fetch('/api/push/unsubscribe', {
+          const removed = await fetch('/api/push/unsubscribe', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body,
             signal: AbortSignal.timeout(5000),
-          }).catch(() => {});
+          }).catch(() => null);
+          if (!removed?.ok)
+            setNote(
+              'Server removal unconfirmed. Registration expires automatically.',
+            );
         }
         setUntil(0);
-        localStorage.removeItem(storage);
+
         return;
       }
       const sub =
@@ -79,6 +138,8 @@ export function Alerts({
           applicationServerKey: key,
         }));
       try {
+        failure =
+          'Could not register this device with the match server. Try again.';
         const r = await fetch('/api/push/subscribe', {
           method: 'POST',
           headers: {
@@ -88,18 +149,26 @@ export function Alerts({
           body: JSON.stringify(sub),
           signal: AbortSignal.timeout(7000),
         });
-        if (!r.ok) throw Error();
+        if (!r.ok) {
+          failure =
+            r.status === 401
+              ? 'Session expired. Sign in again.'
+              : r.status === 400
+                ? 'Unsupported device subscription. Try Chrome or Firefox.'
+                : r.status === 429
+                  ? 'Too many attempts. Retry in a minute.'
+                  : 'Alert registration failed (HTTP ' + r.status + ').';
+          throw Error();
+        }
         const expires = Date.parse((await r.json()).expiresAt);
-        localStorage.setItem(storage, String(expires));
+        if (!Number.isFinite(expires)) throw Error();
         setUntil(expires);
       } catch (e) {
         if (!existing) await sub.unsubscribe();
         throw e;
       }
     } catch {
-      setNote(
-        'Could not change alerts. Check browser permissions and sign-in.',
-      );
+      setNote(failure);
     } finally {
       setBusy(false);
     }
@@ -122,7 +191,7 @@ export function Alerts({
       <small role="status">
         {note ||
           (until
-            ? 'On this device until ' + new Date(until).toLocaleTimeString()
+            ? 'Registered until ' + new Date(until).toLocaleTimeString()
             : '')}
       </small>
     </div>
