@@ -1,3 +1,4 @@
+import {Ask} from './Ask';
 import {Chat} from './Chat';
 import { useState, useRef } from 'react';
 import {
@@ -370,6 +371,7 @@ export function App() {
       <main className="container">
         <div className="heading">
           <h1>Match centre</h1>
+          <Ask/>
           <span role="status" className={status === 'Live' ? 'online' : ''}>
             <Radio size={16} />
             {status}

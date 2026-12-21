@@ -1,3 +1,4 @@
+import {askRoute} from './ask.js';
 import {commentaryRoute} from './commentary.js';
 import {chatRoutes} from './chat.js';
 import {moderate,type Moderator} from './moderation.js';
@@ -17,7 +18,7 @@ export function createApp(pool: Pool, logger=false, review:Moderator=moderate) {
     if (request.url.startsWith('/api/')) reply.header('Cache-Control','no-store');
   });
   app.register(rateLimit,{global:false});
-  app.register(async scoped=>{authRoutes(scoped,pool);});
+  app.register(async scoped=>{authRoutes(scoped,pool);askRoute(scoped,pool);});
   commentaryRoute(app,pool);
   chatRoutes(app,pool,review);
   predictionRoutes(app,pool);

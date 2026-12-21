@@ -1,3 +1,4 @@
+import { gemini, ProviderError } from './gemini.js';
 import type { Pool } from 'pg';
 import type { FastifyInstance } from 'fastify';
 
@@ -87,14 +88,13 @@ export const generateLine: Generate = async (b) => {
     k,
     { type: 'string', enum: values },
   ]);
-  const response = await fetch(
+  const response = await gemini(
     'https://generativelanguage.googleapis.com/v1beta/models/' +
       model +
       ':generateContent',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      signal: AbortSignal.timeout(8000),
       body: JSON.stringify({
         systemInstruction: {
           parts: [
@@ -128,8 +128,8 @@ export const generateLine: Generate = async (b) => {
         },
       }),
     },
+    8000,
   );
-  if (!response.ok) throw Error('Gemini HTTP ' + response.status);
   const candidate = (await response.json()).candidates?.[0];
   if (candidate?.finishReason !== 'STOP') throw Error('Incomplete commentary');
   const value = JSON.parse(
@@ -211,10 +211,21 @@ export function startCommentary(app: FastifyInstance, pool: Pool) {
     void processOne(pool, 'demo', generateLine, (line) =>
       app.server.emit('krik:line', line),
     )
-      .catch(() => {
-        resume = Date.now() + 10000;
+      .catch((error) => {
+        const provider = error instanceof ProviderError ? error : undefined;
+        const delay =
+          provider?.status === 429
+            ? 30000
+            : provider?.status === 503
+              ? 1000
+              : 10000;
+        resume = Math.max(
+          resume,
+          Date.now() + Math.max(delay, provider?.retryMs ?? 0),
+        );
         app.log.warn(
-          'Commentary delayed. Check Gemini access, quota and database.',
+          { status: provider?.status, retryInMs: resume - Date.now() },
+          'Commentary delayed. Job retained.',
         );
       })
       .finally(() => {
