@@ -21,7 +21,9 @@ try {
     process.once(signal, () => { stop(); void app.close(); });
   }
 } catch (err) {
-  console.error('Startup failed. Check migrations, DATABASE_URL and port.', (err as NodeJS.ErrnoException).code);
+  if((err as NodeJS.ErrnoException).code==='EADDRINUSE'){
+    console.error('Port '+(process.env.PORT??3100)+' is already in use. Check the running server before starting another copy.');
+  }else console.error('Startup failed. Check migrations, DATABASE_URL and port.', (err as NodeJS.ErrnoException).code);
   await app.close();
   process.exitCode=1;
 }

@@ -51,7 +51,15 @@ type Status =
   | 'Catching up'
   | 'Offline'
   | 'Unavailable';
+export type ChatMessage={id:string;matchId:string;userId:string;name:string;text:string;createdAt:string};
+function mergeMessages(current:ChatMessage[],incoming:ChatMessage[]){
+  const byId=new Map([...current,...incoming].map(m=>[m.id,m]));
+  return [...byId.values()].sort((a,b)=>a.id.length-b.id.length || a.id.localeCompare(b.id)).slice(-50);
+}
 export function useLive() {
+  const [messages,setMessages]=useState<ChatMessage[]>([]);
+  const [chatStatus,setChatStatus]=useState('Loading chat…');
+  const addMessage=(message:ChatMessage)=>setMessages(old=>mergeMessages(old,[message]));
   const [data, setData] = useState<Snapshot>();
   const [status, setStatus] = useState<Status>('Connecting');
   const [board, setBoard] = useState<Rank[]>();
@@ -136,6 +144,17 @@ export function useLive() {
         heartbeat();
         let through = -1;
         ws.onopen = () => {
+          if(version!==generation)return;
+          setChatStatus('Loading chat…');
+          void fetch('/api/matches/demo/chat',{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(8000)])})
+            .then(async response=>{
+              if(!response.ok)throw Error()
+              const result=await response.json()
+              if(version===generation){
+                setMessages(old=>mergeMessages(old,result.messages));
+                setChatStatus('');
+              }
+            }).catch(()=>{if(version===generation)setChatStatus('Chat history unavailable. Live messages may still arrive.')});
           void fetch('/api/matches/demo/leaderboard', {
             signal: AbortSignal.any([abort.signal, AbortSignal.timeout(8000)]),
           })
@@ -155,6 +174,10 @@ export function useLive() {
           if (disposed || version !== generation || !current) return;
           try {
             const message = JSON.parse(event.data);
+            if(message.type==='chat'&&message.matchId==='demo'){
+              setMessages(old=>mergeMessages(old,[message.message]));
+              return;
+            }
             if (message.type === 'leaderboard') {
               if (message.matchId === 'demo' && message.through >= through) {
                 through = message.through;
@@ -201,7 +224,7 @@ export function useLive() {
       window.removeEventListener('offline', schedule);
     };
   }, [attempt]);
-  return { data, status, board, retry: () => retry((n) => n + 1) };
+  return { data, status, board, messages,chatStatus,addMessage,retry: () => retry((n) => n + 1) };
 }
 export function mark(b: Ball) {
   return b.wicket

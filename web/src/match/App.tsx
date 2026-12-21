@@ -1,3 +1,4 @@
+import {Chat} from './Chat';
 import { useState, useRef } from 'react';
 import {
   Moon,
@@ -185,7 +186,7 @@ function Feed({ balls }: { balls: Ball[] }) {
     </>
   );
 }
-function Centre({ balls, teams }: { balls: Ball[]; teams: string[] }) {
+function Centre({ balls, teams,chat }: { balls: Ball[]; teams: string[];chat:React.ReactNode }) {
   const [tab, setTab] = useState('Ball by ball');
   const b = balls.at(-1)!;
   const inning = balls.filter((x) => x.innings === b.innings);
@@ -199,13 +200,13 @@ function Centre({ balls, teams }: { balls: Ball[]; teams: string[] }) {
     <div className="columns">
       <section className="panel timeline">
         <nav aria-label="Match view">
-          {['Ball by ball', 'Scorecard', 'Overs'].map((t) => (
+          {['Ball by ball', 'Scorecard', 'Overs','Chat'].map((t) => (
             <button aria-pressed={t === tab} key={t} onClick={() => setTab(t)}>
               {t}
             </button>
           ))}
         </nav>
-        {tab === 'Ball by ball' ? (
+        {tab==='Chat'?chat:tab === 'Ball by ball' ? (
           <Feed balls={balls} />
         ) : tab === 'Scorecard' ? (
           teams.map(
@@ -315,7 +316,7 @@ function Centre({ balls, teams }: { balls: Ball[]; teams: string[] }) {
   );
 }
 export function App() {
-  const { data, status, board, retry } = useLive();
+  const { data, status, board, retry,messages,chatStatus,addMessage } = useLive();
   const [session, setSession] = useState<Session>();
   const trigger = useRef<HTMLButtonElement>(null);
   const [dark, setDark] = useState(
@@ -467,7 +468,7 @@ export function App() {
               signIn={() => trigger.current?.click()}
               expire={() => setSession(undefined)}
             />
-            <Centre teams={teams} balls={data.balls} />
+            <Centre teams={teams} balls={data.balls} chat={<Chat key={session?.user.id??'guest'} messages={messages} status={chatStatus} addMessage={addMessage} live={status==='Live'} session={session} signIn={()=>trigger.current?.click()} expire={()=>setSession(undefined)}/>} />
           </>
         ) : (
           <div className="panel waiting">

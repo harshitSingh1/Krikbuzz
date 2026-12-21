@@ -1,3 +1,4 @@
+import type {ChatMessage} from './chat.js';
 import {leaderboard} from './predictions.js';
 import {Socket} from 'node:net';
 import type {Pool} from 'pg';
@@ -9,6 +10,15 @@ type Peer = {socket:WebSocket; id:string; last:number; alive:boolean; stalled:nu
 export function attachHub(app:FastifyInstance,pool:Pool) {
   const wss=new WebSocketServer({noServer:true,perMessageDeflate:false,maxPayload:4096});
   const peers=new Set<Peer>();
+  function broadcastChat(message:ChatMessage){
+    const frame=JSON.stringify({type:'chat',matchId:message.matchId,message});
+    for(const peer of peers){
+      if(peer.id!==message.matchId||peer.socket.readyState!==WebSocket.OPEN)continue;
+      if(peer.socket.bufferedAmount>512*1024){peer.socket.close(1013,'Reconnect to refresh chat');continue;}
+      peer.socket.send(frame);
+    }
+  }
+  app.server.on('krik:chat',broadcastChat);
   let active=false, pending=false, closing=false;
 
   // Group equally caught-up sockets. A single ordered database page serves each group.
@@ -104,6 +114,7 @@ export function attachHub(app:FastifyInstance,pool:Pool) {
   },20000);
   app.addHook('preClose',async ()=>{
     closing=true;
+    app.server.off('krik:chat',broadcastChat);
     clearInterval(repair);
     clearInterval(heartbeat);
     for (const p of peers) p.socket.terminate();

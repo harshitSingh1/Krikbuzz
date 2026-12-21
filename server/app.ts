@@ -1,3 +1,5 @@
+import {chatRoutes} from './chat.js';
+import {moderate,type Moderator} from './moderation.js';
 import {predictionRoutes} from './predictions.js';
 import {nextPrediction} from './picks.js';
 import {snapshotRoute} from './snapshot.js';
@@ -8,13 +10,14 @@ import {opening,teams} from './cricket.js';
 import Fastify from 'fastify';
 import type {Pool} from 'pg';
 
-export function createApp(pool: Pool, logger=false) {
+export function createApp(pool: Pool, logger=false, review:Moderator=moderate) {
   const app = Fastify({logger, bodyLimit: 16384});
   app.addHook('onSend', async (request, reply) => {
     if (request.url.startsWith('/api/')) reply.header('Cache-Control','no-store');
   });
   app.register(rateLimit,{global:false});
   app.register(async scoped=>{authRoutes(scoped,pool);});
+  chatRoutes(app,pool,review);
   predictionRoutes(app,pool);
   historyRoute(app,pool);
   snapshotRoute(app,pool);
