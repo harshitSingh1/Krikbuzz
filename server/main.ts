@@ -1,0 +1,23 @@
+import {existsSync} from 'node:fs';
+import {resolve} from 'node:path';
+import serveStatic from '@fastify/static';
+import {createApp} from './app.js';
+import {database} from './database.js';
+
+const pool = database();
+const app = createApp(pool,true);
+app.addHook('onClose', async () => { await pool.end(); });
+try {
+  await pool.query('SELECT id FROM matches LIMIT 1');
+  if (existsSync('web/dist/index.html')) {
+    await app.register(serveStatic,{root:resolve('web/dist')});
+  }
+  await app.listen({port:Number(process.env.PORT ?? 3100),host:process.env.NODE_ENV==='production'?'0.0.0.0':'127.0.0.1'});
+  for (const signal of ['SIGINT','SIGTERM'] as const) {
+    process.once(signal, () => { void app.close(); });
+  }
+} catch (err) {
+  console.error('Startup failed. Check migrations, DATABASE_URL and port.', (err as NodeJS.ErrnoException).code);
+  await app.close();
+  process.exitCode=1;
+}
