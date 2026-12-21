@@ -1,3 +1,4 @@
+import {settle} from './picks.js';
 import type {Pool} from 'pg';
 import {advance,opening,randomDelivery} from './cricket.js';
 import type {Outcome} from './cricket.js';
@@ -24,6 +25,13 @@ export async function tick(pool:Pool, id='demo', delivery?:Outcome, manual=false
         first_seq=COALESCE(overs.first_seq,excluded.first_seq),last_seq=excluded.last_seq,
         total=excluded.total,status=excluded.status`,
       [...key,seq,b.overEnded?seq:null,b.score.overRuns,b.overEnded?'closed':'started']);
+    if (b.overEnded) {
+      await settle(c,id,b.cycle,b.innings,b.over,b.score.overRuns);
+      if (b.score.finished) {
+        await c.query(`UPDATE overs SET status='cancelled'
+          WHERE match_id=$1 AND cycle=$2 AND innings=$3 AND over_no>$4 AND status='open'`,key);
+      }
+    }
     const {rows:[ball]} = await c.query(`INSERT INTO balls(match_id,cycle,innings,over_no,seq,
       delivery_in_over,batter_id,bowler_id,kind,bat_runs,extras,wicket,score_after)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING created_at`,

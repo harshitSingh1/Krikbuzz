@@ -1,3 +1,4 @@
+import {nextPrediction} from './picks.js';
 import type {Pool} from 'pg';
 import {Readable} from 'node:stream';
 import type {FastifyInstance} from 'fastify';
@@ -17,6 +18,7 @@ export async function page(pool:Pool,id:string,after:number,until=Number.MAX_SAF
     ORDER BY seq LIMIT 256`,[id,after,until]);
   return rows.map(r=>({
     type:'ball',matchId:id,seq:Number(r.seq),cycle:r.cycle,innings:r.innings,
+    nextPrediction:nextPrediction({cycle:r.cycle,innings:r.innings,score:r.score_after}),
     over:r.over_no,deliveryInOver:r.delivery_in_over,batter:r.batter_id,bowler:r.bowler_id,
     kind:r.kind,legal:r.legal,runs:r.bat_runs+r.extras,batRuns:r.bat_runs,extras:r.extras,
     wicket:r.wicket,score:r.score_after,createdAtMs:r.created_at.getTime()

@@ -15,7 +15,17 @@ export type Score = {
   striker: number;
   nonStriker: number;
 };
+export type TargetOver = { cycle: number; innings: number; over: number };
+export type Rank = {
+  userId: string;
+  name: string;
+  points: number;
+  correct: number;
+  rank: number;
+  played: number;
+};
 export type Ball = {
+  nextPrediction: TargetOver;
   type: 'ball';
   seq: number;
   matchId: string;
@@ -44,6 +54,7 @@ type Status =
 export function useLive() {
   const [data, setData] = useState<Snapshot>();
   const [status, setStatus] = useState<Status>('Connecting');
+  const [board, setBoard] = useState<Rank[]>();
   const [attempt, retry] = useState(0);
   useEffect(() => {
     let disposed = false,
@@ -123,14 +134,35 @@ export function useLive() {
           watch = window.setTimeout(schedule, 8500);
         };
         heartbeat();
+        let through = -1;
         ws.onopen = () => {
+          void fetch('/api/matches/demo/leaderboard', {
+            signal: AbortSignal.any([abort.signal, AbortSignal.timeout(8000)]),
+          })
+            .then(async (response) => {
+              if (!response.ok) throw Error();
+              const result = await response.json();
+              if (version === generation && through < 0)
+                setBoard(result.leaderboard);
+            })
+            .catch(() => {
+              if (version === generation && through < 0) setBoard(undefined);
+            });
           if (version === generation && current)
             setStatus(current.lastSeq < target ? 'Catching up' : 'Live');
         };
         ws.onmessage = (event) => {
           if (disposed || version !== generation || !current) return;
           try {
-            const b: Ball = JSON.parse(event.data);
+            const message = JSON.parse(event.data);
+            if (message.type === 'leaderboard') {
+              if (message.matchId === 'demo' && message.through >= through) {
+                through = message.through;
+                setBoard(message.leaderboard);
+              }
+              return;
+            }
+            const b: Ball = message;
             if (
               b.type !== 'ball' ||
               b.matchId !== 'demo' ||
@@ -169,7 +201,7 @@ export function useLive() {
       window.removeEventListener('offline', schedule);
     };
   }, [attempt]);
-  return { data, status, retry: () => retry((n) => n + 1) };
+  return { data, status, board, retry: () => retry((n) => n + 1) };
 }
 export function mark(b: Ball) {
   return b.wicket

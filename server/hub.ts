@@ -1,3 +1,4 @@
+import {leaderboard} from './predictions.js';
 import {Socket} from 'node:net';
 import type {Pool} from 'pg';
 import type {FastifyInstance} from 'fastify';
@@ -45,6 +46,17 @@ export function attachHub(app:FastifyInstance,pool:Pool) {
             }
           }
           if (batch.length===256) pending=true;
+          // Auxiliary frames never advance the ball cursor or stall the pump.
+          if (batch.some(b=>b.score.deliveryInOver===0)) {
+            const through=batch.at(-1)!.seq;
+            void leaderboard(pool,first.id).then(rows=>{
+              const frame=JSON.stringify({type:'leaderboard',matchId:first.id,through,leaderboard:rows});
+              for(const p of group) {
+                if(p.last>=through && p.socket.readyState===WebSocket.OPEN && p.socket.bufferedAmount<512*1024)
+                  p.socket.send(frame);
+              }
+            }).catch(()=>app.log.error('Standings refresh failed'));
+          }
         } catch { app.log.error('History read failed, retrying'); }
       }));
     } finally {

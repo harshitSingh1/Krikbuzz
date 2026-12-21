@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import {
   Moon,
   Sun,
@@ -13,7 +13,8 @@ import {
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/outfit';
 import './style.css';
-import { Account } from './Account';
+import { Predictions } from './Predictions';
+import { Account, type Session } from './Account';
 import { Flight } from './Flight';
 import { useLive, mark, summarize, numberOf, type Ball } from './live';
 
@@ -314,7 +315,9 @@ function Centre({ balls, teams }: { balls: Ball[]; teams: string[] }) {
   );
 }
 export function App() {
-  const { data, status, retry } = useLive();
+  const { data, status, board, retry } = useLive();
+  const [session, setSession] = useState<Session>();
+  const trigger = useRef<HTMLButtonElement>(null);
   const [dark, setDark] = useState(
     () => localStorage.getItem('kb-theme') === 'dark',
   );
@@ -355,7 +358,11 @@ export function App() {
           >
             {dark ? <Sun /> : <Moon />}
           </button>
-          <Account />
+          <Account
+            session={session}
+            setSession={setSession}
+            trigger={trigger}
+          />
         </div>
       </header>
       <main className="container">
@@ -451,6 +458,15 @@ export function App() {
                 </b>
               </div>
             </section>
+            <Predictions
+              key={session?.user.id ?? 'guest'}
+              session={session}
+              ball={b}
+              board={board}
+              live={status === 'Live'}
+              signIn={() => trigger.current?.click()}
+              expire={() => setSession(undefined)}
+            />
             <Centre teams={teams} balls={data.balls} />
           </>
         ) : (

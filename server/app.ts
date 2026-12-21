@@ -1,3 +1,5 @@
+import {predictionRoutes} from './predictions.js';
+import {nextPrediction} from './picks.js';
 import {snapshotRoute} from './snapshot.js';
 import rateLimit from '@fastify/rate-limit';
 import {authRoutes} from './auth.js';
@@ -13,6 +15,7 @@ export function createApp(pool: Pool, logger=false) {
   });
   app.register(rateLimit,{global:false});
   app.register(async scoped=>{authRoutes(scoped,pool);});
+  predictionRoutes(app,pool);
   historyRoute(app,pool);
   snapshotRoute(app,pool);
   app.get('/api/health', async () => ({status:'ok'}));
@@ -25,7 +28,7 @@ export function createApp(pool: Pool, logger=false) {
   });
   app.get('/api/matches', async () => {
     const {rows} = await pool.query('SELECT id, cycle, innings, last_seq, score FROM matches ORDER BY id');
-    return {matches: rows.map(({last_seq,...row}) => ({...row,teams,score:Number(last_seq)===0?opening():row.score,lastSeq:Number(last_seq)}))};
+    return {matches: rows.map(({last_seq,...row}) => ({...row,teams,nextPrediction:nextPrediction(row),score:Number(last_seq)===0?opening():row.score,lastSeq:Number(last_seq)}))};
   });
   app.setErrorHandler((error: Error,request,reply) => {
     const status=(error as Error & {statusCode?:number}).statusCode;

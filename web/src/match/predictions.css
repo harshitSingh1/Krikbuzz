@@ -1,0 +1,101 @@
+.picks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 8px 32px;
+  padding: 18px 26px;
+  margin-top: 18px;
+}
+.pickTop,
+.choices,
+.results,
+.myPick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pickTop h2,
+.pickHint {
+  display: block;
+}
+.ranks {
+  padding: 0 12px;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--tint);
+}
+.choices button {
+  flex: 1;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font: 650 18px var(--display);
+}
+.choices button:hover:enabled {
+  border-color: var(--ink);
+  background: var(--tint);
+}
+.choices button[aria-pressed='true'] {
+  opacity: 1;
+  background: #5d35e8;
+  color: white;
+}
+.pickHint,
+.results,
+.picks [role='alert'] {
+  grid-column: 1/-1;
+}
+.results {
+  font-size: 13px;
+  font-weight: 650;
+  flex-wrap: wrap;
+  color: var(--ink);
+}
+.board {
+  width: min(94vw, 490px);
+  max-height: 82dvh;
+}
+.board p,
+.board h3 {
+  margin: 14px 0;
+  font-size: 14px;
+}
+.board .me,
+.board strong {
+  color: var(--ink);
+}
+.board tr > :nth-child(-n + 2) {
+  text-align: left;
+}
+.board table th:nth-child(2) {
+  width: 48%;
+}
+.board tbody tr.me {
+  background: var(--tint);
+}
+.myPick {
+  font-size: 13px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+@media (max-width: 810px) {
+  .picks {
+    grid-template-columns: 1fr;
+    padding: 14px 16px;
+    margin-top: 14px;
+  }
+  .pickTop h2 {
+    font-size: 18px;
+  }
+  .ranks {
+    padding: 0 9px;
+    font-size: 13px;
+    gap: 5px;
+  }
+  .pickHint {
+    font-size: 12px;
+  }
+  .board {
+    padding: 20px 16px;
+  }
+}
