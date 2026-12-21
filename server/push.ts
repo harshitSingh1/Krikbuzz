@@ -76,6 +76,51 @@ export function pushRoutes(app: FastifyInstance, pool: Pool) {
     );
     return { expiresAt: row?.expiresAt ?? null };
   });
+  // Fixed payload, explicitly requested by the device holding this active subscription.
+  app.post(
+    '/api/push/test',
+    { config: { rateLimit: { max: 4, timeWindow: 60000 } } },
+    async (req, reply) => {
+      if (!configured())
+        return reply.code(503).send({ error: 'PUSH_DISABLED' });
+      const parsed = subscription
+        .extend({ testId: z.string().uuid() })
+        .safeParse(req.body);
+      if (!parsed.success)
+        return reply.code(400).send({ error: 'INVALID_SUBSCRIPTION' });
+      const { endpoint, keys, testId } = parsed.data;
+      const {
+        rows: [device],
+      } = await pool.query(
+        'SELECT id FROM wicket_subscriptions WHERE endpoint=$1 AND keys=$2 AND expires_at>now()',
+        [endpoint, keys],
+      );
+      if (!device) return reply.code(410).send({ error: 'EXPIRED' });
+      try {
+        const result = await send(
+          { endpoint, keys },
+          JSON.stringify({
+            testId,
+            title: 'Krikbuzz • Test alert',
+            body: 'Wicket notifications are enabled on this device.',
+          }),
+        );
+        return { accepted: true, providerStatus: result.statusCode };
+      } catch (error) {
+        const status = (error as { statusCode?: number }).statusCode;
+        req.log.warn({ providerStatus: status }, 'Test notification failed');
+        if (status === 410 || status === 404) {
+          await pool.query('DELETE FROM wicket_subscriptions WHERE id=$1', [
+            device.id,
+          ]);
+          return reply.code(410).send({ error: 'EXPIRED' });
+        }
+        return reply
+          .code(502)
+          .send({ error: 'PUSH_FAILED', providerStatus: status ?? null });
+      }
+    },
+  );
   // The device can revoke its own subscription even after the fan signs out.
   app.post('/api/push/unsubscribe', limited, async (req, reply) => {
     const parsed = subscription.safeParse(req.body);
@@ -89,7 +134,7 @@ export function pushRoutes(app: FastifyInstance, pool: Pool) {
   });
 }
 type Sender = (sub: PushSubscription, payload: string) => Promise<unknown>;
-const send: Sender = (sub, payload) =>
+const send = (sub: PushSubscription, payload: string) =>
   sendNotification(sub, payload, {
     TTL: 30,
     timeout: 5000,
@@ -106,6 +151,7 @@ export async function deliverWickets(
   pool: Pool,
   sender: Sender = send,
   matchId = 'demo',
+  log?: FastifyInstance['log'],
 ) {
   const { rows } = await pool.query(
     `WITH due AS (
@@ -124,7 +170,7 @@ export async function deliverWickets(
       if (row.fresh && permittedEndpoint(row.endpoint)) {
         try {
           const score = row.score_after;
-          await sender(
+          const result = await sender(
             { endpoint: row.endpoint, keys: row.keys },
             JSON.stringify({
               seq: Number(row.seq),
@@ -141,8 +187,19 @@ export async function deliverWickets(
                 ' ov',
             }),
           );
+          log?.info(
+            {
+              seq: row.seq,
+              providerStatus: (result as { statusCode?: number })?.statusCode,
+            },
+            'Wicket push accepted by provider',
+          );
         } catch (e) {
           const code = (e as { statusCode?: number }).statusCode;
+          log?.warn(
+            { seq: row.seq, attempt: row.attempts, providerStatus: code },
+            'Wicket push failed',
+          );
           if (code === 404 || code === 410) {
             await pool.query('DELETE FROM wicket_subscriptions WHERE id=$1', [
               row.subscriber,
@@ -174,7 +231,7 @@ export function startPush(app: FastifyInstance, pool: Pool) {
         );
         cleanAt = Date.now() + 60000;
       }
-      await deliverWickets(pool);
+      await deliverWickets(pool, send, 'demo', app.log);
     } catch {
       app.log.warn('Wicket notifications delayed');
     } finally {

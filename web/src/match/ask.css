@@ -110,3 +110,11 @@
 .askBox article button {
   display: flex;
 }
+.wicketAlert {
+  flex-basis: 100%;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--paper);
+}

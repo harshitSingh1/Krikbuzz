@@ -11,6 +11,9 @@ try {
     let sub = sessionStorage.getItem('testPush')
       ? {
           endpoint: 'fixture',
+          toJSON() {
+            return { endpoint: this.endpoint };
+          },
           unsubscribe: async () => {
             sub = null;
             return true;
@@ -23,6 +26,9 @@ try {
     PushManager.prototype.subscribe = async () =>
       (sub = {
         endpoint: 'fixture',
+        toJSON() {
+          return { endpoint: this.endpoint };
+        },
         unsubscribe: async () => {
           sub = null;
           return true;
@@ -68,6 +74,37 @@ try {
   });
   await button('Wicket alerts · 10 min').click();
   await page.getByText(/Registered until/).waitFor();
+  let id;
+  await page.route('**/api/push/test', (route) => {
+    id = route.request().postDataJSON().testId;
+    return route.fulfill({ json: { accepted: true, providerStatus: 201 } });
+  });
+  await button('Send test alert').click();
+  await page.getByText(/Waiting for browser receipt/).waitFor();
+  await page
+    .context()
+    .serviceWorkers()[0]
+    .evaluate(async (testId) => {
+      self.registration.showNotification = async () => {};
+      for (const data of [
+        { testId, title: 'Test', body: 'Check' },
+        { seq: 42, title: 'Wicket!', body: 'Delhi #4' },
+      ]) {
+        let task;
+        self.dispatchEvent(
+          Object.assign(new Event('push'), {
+            data: { json: () => data },
+            waitUntil: (p) => {
+              task = p;
+            },
+          }),
+        );
+        await task;
+      }
+    }, id);
+  await page.getByText(/Test received by browser/).waitFor();
+  await page.locator('.wicketAlert').waitFor();
+  assert.match(await page.locator('.wicketAlert').innerText(), /Delhi #4/);
   await page.evaluate(() => sessionStorage.setItem('testPush', 'yes'));
   await page.route('**/api/push/status', (route) =>
     route.fulfill({

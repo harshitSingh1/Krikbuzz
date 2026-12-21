@@ -1,11 +1,19 @@
 import { it, expect, vi } from 'vitest';
-import { generateVAPIDKeys, generateRequestDetails } from 'web-push';
+import {
+  sendNotification,
+  generateVAPIDKeys,
+  generateRequestDetails,
+} from 'web-push';
 import { randomBytes } from 'node:crypto';
 import { permittedEndpoint, deliverWickets } from '../server/push.js';
 import { createApp } from '../server/app.js';
 import { database } from '../server/database.js';
 import { tick } from '../server/tick.js';
 
+vi.mock('web-push', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('web-push')>()),
+  sendNotification: vi.fn(),
+}));
 it('limits push destinations to supported HTTPS services', () => {
   for (const url of [
     'https://localhost/send',
@@ -78,6 +86,29 @@ it('requires a fan, sends once under contention and revokes a device', async () 
         keys: { ...sub.keys, auth: randomBytes(16).toString('base64url') },
       }),
     ).toEqual({ expiresAt: null });
+    const testId = crypto.randomUUID();
+    const testPush = () =>
+      app.inject({
+        method: 'POST',
+        url: '/api/push/test',
+        payload: { ...sub, testId },
+      });
+    const provider = vi.mocked(sendNotification);
+    provider
+      .mockResolvedValueOnce({ statusCode: 201, headers: {}, body: '' })
+      .mockRejectedValueOnce({ statusCode: 403 });
+    expect((await testPush()).json()).toEqual({
+      accepted: true,
+      providerStatus: 201,
+    });
+    expect(JSON.parse(String(provider.mock.calls[0][1]))).toMatchObject({
+      testId,
+      title: 'Krikbuzz • Test alert',
+    });
+    expect((await testPush()).json()).toEqual({
+      error: 'PUSH_FAILED',
+      providerStatus: 403,
+    });
     await pool.query('INSERT INTO matches(id) VALUES($1)', [id]);
     await tick(pool, id, 'W', true);
     await pool.query(
@@ -105,6 +136,8 @@ it('requires a fan, sends once under contention and revokes a device', async () 
         })
       ).statusCode,
     ).toBe(204);
+    expect((await testPush()).statusCode).toBe(410);
+    expect(provider).toHaveBeenCalledTimes(2);
     expect(await check()).toEqual({ expiresAt: null });
     expect(
       (

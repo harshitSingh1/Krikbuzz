@@ -61,19 +61,41 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('push', (event) => {
   if (!event.data) return;
-  const { seq, title, body } = event.data.json();
+  const { seq, title, body, testId } = event.data.json();
+  const test = typeof testId === 'string' && testId.length === 36;
   if (
-    !Number.isSafeInteger(seq) ||
+    (!test && !Number.isSafeInteger(seq)) ||
     typeof title !== 'string' ||
     typeof body !== 'string'
   )
     return;
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      icon: '/krik-192.png',
-      tag: 'krik-wicket-' + seq,
-    }),
+    (async () => {
+      let displayed = false;
+      try {
+        await self.registration.showNotification(title, {
+          body,
+          icon: '/krik-192.png',
+          tag: test ? 'krik-test-' + testId : 'krik-wicket-' + seq,
+          silent: false,
+        });
+        displayed = true;
+      } finally {
+        const pages = await self.clients.matchAll({
+          type: 'window',
+          includeUncontrolled: true,
+        });
+        for (const page of pages)
+          page.postMessage({
+            type: 'krik-push',
+            testId,
+            seq,
+            title,
+            body,
+            displayed,
+          });
+      }
+    })(),
   );
 });
 self.addEventListener('notificationclick', (event) => {
