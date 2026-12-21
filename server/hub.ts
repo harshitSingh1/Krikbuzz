@@ -1,3 +1,4 @@
+import {Socket} from 'node:net';
 import type {Pool} from 'pg';
 import type {FastifyInstance} from 'fastify';
 import {WebSocket,WebSocketServer} from 'ws';
@@ -32,10 +33,12 @@ export function attachHub(app:FastifyInstance,pool:Pool) {
         const first=group[0];
         try {
           const batch=await page(pool,first.id,first.last);
+          const paused=new Set<Peer>();
           for (const b of batch) {
             const frame=JSON.stringify(b);
             for (const p of group) {
-              if (p.socket.readyState!==WebSocket.OPEN) continue;
+              if (paused.has(p) || p.socket.readyState!==WebSocket.OPEN) continue;
+              if (p.socket.bufferedAmount>512*1024) { paused.add(p); continue; }
               if (p.last+1!==b.seq) {p.socket.close(1011,'History gap'); continue;}
               p.socket.send(frame);
               p.last=b.seq;
@@ -52,11 +55,13 @@ export function attachHub(app:FastifyInstance,pool:Pool) {
   function wake() {void pump();}
   app.server.on('upgrade',async (req,socket,buffer)=>{
     socket.on('error',()=>socket.destroy());
+    if (socket instanceof Socket) socket.setNoDelay(true);
     function fail(status:string) {
       socket.end('HTTP/1.1 '+status+'\r\nConnection: close\r\n\r\n');
     }
     try {
       const url=new URL(req.url??'','http://localhost');
+      if (url.searchParams.getAll('matchId').length>1) return fail('400 Bad Request');
       if (url.pathname!=='/ws') return fail('404 Not Found');
       const origin=req.headers.origin;
       const sameOrigin=origin==='https://'+req.headers.host || origin==='http://'+req.headers.host;

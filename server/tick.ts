@@ -2,12 +2,13 @@ import type {Pool} from 'pg';
 import {advance,opening,randomDelivery} from './cricket.js';
 import type {Outcome} from './cricket.js';
 
-export async function tick(pool:Pool, id='demo', delivery?:Outcome) {
+export async function tick(pool:Pool, id='demo', delivery?:Outcome, manual=false) {
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
     const {rows:[row]} = await c.query(
-      'SELECT * FROM matches WHERE id=$1 AND next_due_at<=clock_timestamp() FOR UPDATE SKIP LOCKED',[id]);
+      manual ? 'SELECT * FROM matches WHERE id=$1 FOR UPDATE'
+             : 'SELECT * FROM matches WHERE id=$1 AND next_due_at<=clock_timestamp() FOR UPDATE SKIP LOCKED' ,[id]);
     if (!row) {
       await c.query('ROLLBACK');
       return false;

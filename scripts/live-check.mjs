@@ -51,12 +51,15 @@ try {
   const saved=extra.last;
   stop(extra);
   await wait(()=>fans[0].last>=saved+3);
+  const replayed=(await head())-saved;
   const returned=connect(saved);
   const end=start+total;
-  await wait(()=>fans.every(p=>p.last>=end)&&returned.last>=Math.max(end,saved+4),total*3200+8000);
+  await wait(()=>fans.every(p=>p.last>=end)&&returned.last>=Math.max(end,saved+replayed+1),total*3200+8000);
   const {balls}=await get('matches/demo/balls?since='+start);
   assert(balls.length>=total);
-  let worst=-Infinity,min=Infinity,gap=0;
+  const samples=[];
+  let worst=-Infinity,min=Infinity,gap=0,worstSeq=0;
+
   for(let i=0;i<total;i++){
     const b=balls[i];
     assert.equal(b.seq,start+i+1);
@@ -65,11 +68,16 @@ try {
     for(const fan of fans){
       const {when,b:frame}=fan.records.get(b.seq);
       assert.deepEqual(frame,b);
-      worst=Math.max(worst,when-b.createdAtMs);
+      const latency=when-b.createdAtMs;
+      samples.push(latency);
+      if (latency>worst) { worst=latency; worstSeq=b.seq; }
       min=Math.min(min,when-b.createdAtMs);
     }
   }
-  console.log({clients:50,receipts:50*total,start,end,worstMs:worst,minMs:min,maxGapMs:gap,replayed:3});
+  samples.sort((a,b)=>a-b);
+  const p99Ms=samples[Math.ceil(samples.length*.99)-1];
+  console.log({utc:new Date().toISOString(),clients:50,receipts:samples.length,start,end,
+    worstMs:worst,worstSeq,p99Ms,minMs:min,maxGapMs:gap,replayed});
   if(failure) throw failure;
   assert(min>=0&&worst<1000&&gap<=3000,'Check clock sync, cadence and latency');
 } finally { for(const p of peers) if(!p.closed)stop(p); }

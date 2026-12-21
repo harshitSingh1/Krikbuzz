@@ -1,3 +1,5 @@
+import rateLimit from '@fastify/rate-limit';
+import {authRoutes} from './auth.js';
 import {historyRoute} from './history.js';
 import {opening,teams} from './cricket.js';
 import Fastify from 'fastify';
@@ -8,6 +10,8 @@ export function createApp(pool: Pool, logger=false) {
   app.addHook('onSend', async (request, reply) => {
     if (request.url.startsWith('/api/')) reply.header('Cache-Control','no-store');
   });
+  app.register(rateLimit,{global:false});
+  app.register(async scoped=>{authRoutes(scoped,pool);});
   historyRoute(app,pool);
   app.get('/api/health', async () => ({status:'ok'}));
   app.get('/api/ready', async (_, reply) => {
@@ -22,6 +26,9 @@ export function createApp(pool: Pool, logger=false) {
     return {matches: rows.map(({last_seq,...row}) => ({...row,teams,score:Number(last_seq)===0?opening():row.score,lastSeq:Number(last_seq)}))};
   });
   app.setErrorHandler((error: Error,request,reply) => {
+    const status=(error as Error & {statusCode?:number}).statusCode;
+    if (status && status>=400 && status<500)
+      return reply.code(status).send({error:status===429?'RATE_LIMITED':'INVALID_REQUEST'});
     request.log.error({name:error.name}, 'Request failed');
     return reply.code(500).send({error:'SERVER_ERROR'});
   });
