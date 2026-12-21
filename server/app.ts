@@ -1,3 +1,4 @@
+import {snapshotRoute} from './snapshot.js';
 import rateLimit from '@fastify/rate-limit';
 import {authRoutes} from './auth.js';
 import {historyRoute} from './history.js';
@@ -13,6 +14,7 @@ export function createApp(pool: Pool, logger=false) {
   app.register(rateLimit,{global:false});
   app.register(async scoped=>{authRoutes(scoped,pool);});
   historyRoute(app,pool);
+  snapshotRoute(app,pool);
   app.get('/api/health', async () => ({status:'ok'}));
   app.get('/api/ready', async (_, reply) => {
     try {
