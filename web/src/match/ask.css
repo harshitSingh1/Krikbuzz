@@ -91,6 +91,16 @@
 .alerts small {
   color: var(--dim);
 }
+.alerts button {
+  background: var(--tint);
+  padding: 0 14px;
+  border-radius: 999px;
+  margin: 8px 0;
+}
+.alerts button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
 .alerts small:not(:empty) {
   padding: 6px 0;
 }

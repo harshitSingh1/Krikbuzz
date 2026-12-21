@@ -2,7 +2,17 @@
 const prefix = 'krikbuzz-shell-';
 const cacheName = prefix + VERSION;
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(SHELL)));
+  // Activate only after the entire new build is available offline.
+  event.waitUntil(
+    caches
+      .open(cacheName)
+      .then((cache) =>
+        cache.addAll(
+          SHELL.map((path) => new Request(path, { cache: 'reload' })),
+        ),
+      )
+      .then(() => self.skipWaiting()),
+  );
 });
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -32,6 +42,18 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     (async () => {
       const cache = await caches.open(cacheName);
+      // Use current HTML online. Hashed scripts and styles stay cache-first.
+      if (path === '/index.html') {
+        try {
+          const latest = await fetch(req, {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(3500),
+          });
+          if (latest.ok) return latest;
+        } catch {
+          /* Restore the installed shell when offline. */
+        }
+      }
       return (await cache.match(path)) || fetch(req);
     })(),
   );

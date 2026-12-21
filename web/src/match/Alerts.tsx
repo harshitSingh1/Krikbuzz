@@ -9,6 +9,8 @@ export function Alerts({
   session?: Session;
   signIn: () => void;
 }) {
+  const [attempt, retry] = useState(0);
+  const [checking, setChecking] = useState(true);
   const [key, setKey] = useState('');
   const [until, setUntil] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -69,12 +71,15 @@ export function Alerts({
         if (!stopped)
           setNote('Could not check wicket alerts. Reload to retry.');
       })
-      .finally(() => clearTimeout(timeout));
+      .finally(() => {
+        clearTimeout(timeout);
+        if (!stopped) setChecking(false);
+      });
     return () => {
       stopped = true;
       clearTimeout(timeout);
     };
-  }, [supported]);
+  }, [supported, attempt]);
   useEffect(() => {
     if (!until) return;
     const timer = setTimeout(
@@ -87,11 +92,27 @@ export function Alerts({
     return () => clearTimeout(timer);
   }, [until]);
   if (!key)
-    return note ? (
+    return (
       <div className="alerts">
+        <button
+          type="button"
+          disabled={!supported || (checking && !note)}
+          onClick={() => {
+            setChecking(true);
+            setNote('');
+            retry((n) => n + 1);
+          }}
+        >
+          <Bell size={16} />
+          {!supported
+            ? 'Wicket alerts unavailable'
+            : note
+              ? 'Retry wicket alerts'
+              : 'Checking wicket alerts…'}
+        </button>
         <small role="status">{note}</small>
       </div>
-    ) : null;
+    );
   async function change() {
     if (!until && !session) {
       setNote('After signing in, tap Wicket alerts to enable notifications.');
@@ -103,9 +124,18 @@ export function Alerts({
     let failure =
       'Could not reach the browser push service. Check notification permissions and try again.';
     try {
-      if (!until && (await Notification.requestPermission()) !== 'granted') {
-        setNote('Allow notifications in site settings to get alerts.');
-        return;
+      if (!until && Notification.permission !== 'granted') {
+        setNote('Choose Allow in your browser’s notification prompt.');
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+          setNote(
+            permission === 'denied'
+              ? 'Allow notifications in site settings to get alerts.'
+              : 'No decision yet. Check the notification icon beside the address bar, then tap again.',
+          );
+          return;
+        }
+        setNote('');
       }
       const registration = await navigator.serviceWorker.ready;
       const manager = registration.pushManager;

@@ -59,6 +59,11 @@ try {
   await button('Wicket alerts · 10 min').click();
   await page.getByText(/Allow notifications/).waitFor();
   await page.evaluate(() => {
+    window.decision = 'default';
+  });
+  await button('Wicket alerts · 10 min').click();
+  await page.getByText(/No decision yet/).waitFor();
+  await page.evaluate(() => {
     window.decision = 'granted';
   });
   await button('Wicket alerts · 10 min').click();
