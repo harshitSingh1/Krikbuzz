@@ -1,6 +1,8 @@
 # Krikbuzz Live
 
-Delhi Comets and Mumbai Tides play an endless series of five-over matches. Open the match centre at / and watch without an account. Sign up to predict an over, post in chat or subscribe to wickets.
+**[Open the live match](https://krikbuzz-live-ybu7.onrender.com)** · [Verification results](docs/verification.md) · [20-minute walkthrough](docs/walkthrough.md)
+
+Delhi Comets and Mumbai Tides play an endless series of five-over matches. Open the match centre and watch without an account. Sign up to predict an over, post in chat or subscribe to wickets.
 
 ## Run with Node 24
 
@@ -28,7 +30,7 @@ Visit http://127.0.0.1:3100. Fastify serves the Vite build and upgrades /ws on t
 
 1. Use a free Render workspace with available Free Postgres and Free Key Value slots. Choose New Blueprint, select this repo and branch **round2/deploy-verification**, and use render.yaml. Check that all three plans show Free and no paid usage is enabled. Keep the branch available while the deployment tracks it. Update the blueprint branch when switching to main.
 2. In the secret prompts, enter the Gemini key and model from a free-tier project, the two VAPID values from your ignored .env and a VAPID_SUBJECT such as the repository HTTPS URL. Keep the key pair stable across deployments. Never put secrets in Git, Vite variables or screenshots. Leave APP_ORIGIN unset for same-origin hosting.
-3. The Docker image runs checksum-checked migrations before starting. Wait for /api/ready, then check that /api/realtime says redis. This only confirms connectivity. It does not demonstrate two running instances.
+3. The Docker image runs checksum-checked migrations before starting. With WEB_CONCURRENCY=2 and REDIS_URL set, server/serve.ts launches two Fastify processes on one Linux host. Each has its own WebSocket peers and pool. They share the port through Node cluster and exchange notifications through Redis. Wait for /api/ready, then check /api/realtime and run scripts/hubs-check.mjs with the origin. Two processes on one host demonstrate cross-process delivery but share one failure domain.
 4. Free web instances sleep after 15 idle minutes and have cold starts. Open the app before a scheduled walkthrough and verify a new ball arrives. Unattended 24/7 operation is not guaranteed. Free Postgres expires after 30 days and holds 1 GB. Monitor storage, compute hours, build minutes and transfer. Export before expiry if keeping data. See [Render limits](https://render.com/docs/free).
 5. Keep ENABLE_AI_COMMENTARY=true. With AI_FRESH_PER_BALL=false, identical events reuse validated AI templates with the current players inserted. A fresh model call for every delivery can exhaust free quota. Check [Gemini usage](https://aistudio.google.com/rate-limit). Without the key, commentary and recaps pause and ordinary chat fails closed.
 

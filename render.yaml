@@ -16,6 +16,8 @@ services:
           type: keyvalue
           name: krikbuzz-relay
           property: connectionString
+      - key: WEB_CONCURRENCY
+        value: "2"
       - key: ENABLE_AI_COMMENTARY
         value: "true"
       - key: AI_FRESH_PER_BALL
