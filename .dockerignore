@@ -19,3 +19,8 @@
 **/.env*
 **/node_modules
 **/dist
+
+!tests/
+!tests/**
+!scripts/
+!scripts/**

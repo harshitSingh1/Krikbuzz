@@ -7,7 +7,16 @@ RUN npm --prefix web ci --include=dev
 COPY tsconfig.server.json ./
 COPY server ./server
 COPY web ./web
-RUN npm run build && npm prune --omit=dev
+RUN npm run build
+COPY tests ./tests
+COPY scripts ./scripts
+COPY db ./db
+ARG VERIFY_BUILD=1
+RUN if [ "$VERIFY_BUILD" = 1 ]; then \
+      apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends postgresql redis-server >/dev/null && \
+      env -i PATH="$PATH" HOME=/tmp sh scripts/isolated-check.sh; \
+    fi
+RUN npm prune --omit=dev
 
 FROM node:24-bookworm-slim
 WORKDIR /app
@@ -19,4 +28,4 @@ COPY --from=build /app/web/dist ./web/dist
 COPY db ./db
 USER node
 EXPOSE 3100
-CMD ["sh", "-c", "node dist/migrate.js && exec node dist/main.js"]
+CMD ["sh", "-c", "node dist/migrate.js && exec node dist/serve.js"]
