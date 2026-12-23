@@ -11,10 +11,13 @@ RUN npm run build
 COPY tests ./tests
 COPY scripts ./scripts
 COPY db ./db
-ARG VERIFY_BUILD=1
+ARG VERIFY_ORIGIN
+RUN if [ -n "$VERIFY_ORIGIN" ]; then env -i PATH="$PATH" HOME=/tmp sh scripts/public-check.sh "$VERIFY_ORIGIN"; fi
+ARG VERIFY_BUILD=0
 RUN if [ "$VERIFY_BUILD" = 1 ]; then \
-      apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends postgresql redis-server >/dev/null && \
-      env -i PATH="$PATH" HOME=/tmp sh scripts/isolated-check.sh; \
+      apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends postgresql redis-server chromium fonts-liberation >/dev/null && \
+      env -i PATH="$PATH" HOME=/tmp sh scripts/isolated-check.sh && \
+      env -i PATH="$PATH" HOME=/tmp sh scripts/browser-check.sh; \
     fi
 RUN npm prune --omit=dev
 
