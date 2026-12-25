@@ -1,10 +1,32 @@
-node_modules/
+# Secrets and machine-specific settings
 .env
 .env.*
 !.env.example
+*.local
+
+# Dependencies, builds and reports
+node_modules/
 dist/
+dist-ssr/
+*.tsbuildinfo
 coverage/
 playwright-report/
 test-results/
+logs/
+*.log
 
+# Local archives and handoff patches
 *.zip
+Krikbuzz-K*.patch
+
+# Editor and OS files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
