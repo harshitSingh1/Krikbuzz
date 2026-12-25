@@ -1,6 +1,10 @@
-# Verification record • 23 December 2026
+# Verification record
 
-## Public deployment
+## Submission cleanup · 25 December 2026
+
+The clean build at [fc17a9b](https://github.com/harshitSingh1/Krikbuzz/commit/fc17a9bcfd1e244434e097af63187f083e878cfa) passed all 35 tests. The isolated two-server check matched 300 of 300 frames across 50 clients, replayed three missed balls and measured an 8 ms maximum delay. The largest delivery interval was 2,427 ms. Chromium passed viewport, account, reconnect, offline scorecard and live leaderboard checks. Speech and notification APIs were simulated. These measurements were taken inside the test container.
+
+## Public deployment · 23 December 2026
 
 [Match centre](https://krikbuzz-live-ybu7.onrender.com) · [Health](https://krikbuzz-live-ybu7.onrender.com/api/health) · [Readiness](https://krikbuzz-live-ybu7.onrender.com/api/ready) · [Relay](https://krikbuzz-live-ybu7.onrender.com/api/realtime)
 

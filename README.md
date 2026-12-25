@@ -1,65 +1,102 @@
 # Krikbuzz Live
 
-**[Open the live match](https://krikbuzz-live-ybu7.onrender.com)** · [Verification results](docs/verification.md) · [20-minute walkthrough](docs/walkthrough.md)
+**[Watch the live match](https://krikbuzz-live-ybu7.onrender.com)** · [Test results](docs/verification.md) · [Code walkthrough](docs/walkthrough.md) · [Testing guide](docs/testing.md)
 
-Delhi Comets and Mumbai Tides play an endless series of five-over matches. Open the match centre and watch without an account. Sign up to predict an over, post in chat or subscribe to wickets.
+Delhi Comets and Mumbai Tides play a looping five-over match. Follow every delivery, predict the next over, compare your rank with other fans and ask questions about the play so far.
 
-## Run with Node 24
+The public demo uses match ID `demo`. Render's free service can sleep after 15 minutes without inbound traffic. Allow about a minute for a cold start. The simulator runs while the service is awake.
 
-Use a dedicated development PostgreSQL database. Tests create data. Never point them at the public demo. Redis is optional for a single process.
+In two [public tests on 23 December](docs/verification.md), 50 clients received all 2,000 expected frames across both runs. The slowest measured delivery took 114 ms from Render infrastructure.
+
+## Try it in two minutes
+
+1. **Watch without signing in.** Switch between Ball by ball, Scorecard and Overs. A wide adds a run and advances the delivery sequence while the legal ball count stays unchanged.
+2. **Ask the match.** Try “Who is the top scorer?” and check the delivery number attached to the answer. Ask “Who will win tomorrow?” to see the refusal. Voice input and readback depend on browser support.
+3. **Make a prediction.** Create a fan account, choose a bucket before the next over starts and open the leaderboard. An exact pick earns 10 points, an adjacent bucket earns 3, and the other bucket earns 0.
+4. **Check recovery.** After the first score loads, go offline for a few deliveries. Reopen the scorecard, then reconnect. The client requests every ball after its saved sequence.
+5. **Try fan chat and wicket alerts.** Signed-in fans can post moderated messages and opt into ten minutes of device notifications. Each completed innings also has a three-highlight recap once processing finishes.
+
+## How a ball reaches the browser
+
+```mermaid
+flowchart TD
+  A[Simulator] --> B[(PostgreSQL)]
+  B --> C[Committed delivery]
+  C --> D[Local WebSocket hub]
+  C --> E[Redis Pub/Sub]
+  E --> F[Second WebSocket hub]
+  B --> G[Commentary and recap workers]
+  D --> H[React clients]
+  F --> H
+  G --> B
+```
+
+| Concern | Implementation |
+| --- | --- |
+| Scoring | [Cricket rules](server/cricket.ts) handle legal balls, strike, free hits, wickets and chases. The [simulator](server/tick.ts) locks the due match and commits the score, ball, prediction settlement and jobs together. |
+| Replay | [History](server/history.ts) returns ordered pages. The [hub](server/hub.ts) uses one sender for replay and live balls. [Redis](server/relay.ts) wakes other workers and a 200 ms repair loop covers missed notices. The [client](web/src/match/live.ts) rejects gaps and ignores duplicates. |
+| Accounts and predictions | [Authentication](server/auth.ts) uses Argon2id and expiring bearer sessions. [Predictions](server/predictions.ts) share the simulator's match lock. A unique constraint prevents duplicate picks. The first delivery locks an over even if it is a wide. |
+| Chat | [Chat](server/chat.ts) reserves up to five attempts per fan in a rolling ten-second window across workers. [Moderation](server/moderation.ts) blocks clear abuse locally and reviews other text with Gemini before publication. |
+| AI | [Commentary](server/commentary.ts) runs asynchronously and reuses validated wording for equivalent deliveries. [Ask](server/ask.ts) maps a question to a supported intent and calculates statistics from stored deliveries. [Recaps](server/summary.ts) use recorded innings facts. |
+| Offline and push | The [service worker](web/sw.js) caches the app shell and handles notifications. The client saves the latest score locally. [Push delivery](server/push.ts) runs outside the scoring transaction. |
+
+## Local setup
+
+Use Node.js 24, npm and a dedicated PostgreSQL database. Redis is required for the two-worker setup. Run commands from the repository root.
 
 ```sh
 npm ci
 npm --prefix web ci
-cp .env.example .env
 ```
 
-Skip the copy if you have an existing .env. Set DATABASE_URL, REDIS_URL if available, and a working GEMINI_API_KEY and AI_MODEL. Run these commands in the repository root.
+If you need local databases, start them with Docker. These example credentials are for loopback development only.
+
+```sh
+docker run -d --name krik-db -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=replace_me -e POSTGRES_DB=krik postgres:16
+docker run -d --name krik-redis -p 127.0.0.1:6379:6379 redis:7
+```
+
+Copy [`.env.example`](.env.example) to `.env` if you do not already have one. The example database URL matches the container above.
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection string. Migrations create the schema and seed the demo. |
+| `REDIS_URL`, `WEB_CONCURRENCY` | Set to `redis://127.0.0.1:6379` and `2` for two processes. Leave both unset for one local process. |
+| `GEMINI_API_KEY`, `AI_MODEL` | Server-side key and a model available to your project. Without a key, deterministic questions still work, ordinary chat review is unavailable and AI workers pause. |
+| `ENABLE_AI_COMMENTARY`, `AI_FRESH_PER_BALL` | Set the first to `true` for commentary and recaps. Keep the second `false` to reuse validated AI templates. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Generate a stable pair with the setup script below. Use a contact URL or mailto URI as the subject. |
 
 ```sh
 node scripts/setup-push.mjs
 npm run build
 npm run migrate
-npm test
 npm start
 ```
 
-Visit http://127.0.0.1:3100. Fastify serves the Vite build and upgrades /ws on the same port. The React entry is web/src/match/main.tsx. The sample web/src/App.tsx is unused.
+Open [localhost:3100](http://127.0.0.1:3100). Fastify serves the React build, HTTP API and WebSocket upgrade on one port. The frontend starts in [web/src/match/main.tsx](web/src/match/main.tsx).
 
-## Deploy a single public service
+## API reference
 
-1. Use a free Render workspace with available Free Postgres and Free Key Value slots. Choose New Blueprint, select this repo and branch **round2/deploy-verification**, and use render.yaml. Check that all three plans show Free and no paid usage is enabled. Keep the branch available while the deployment tracks it. Update the blueprint branch when switching to main.
-2. In the secret prompts, enter the Gemini key and model from a free-tier project, the two VAPID values from your ignored .env and a VAPID_SUBJECT such as the repository HTTPS URL. Keep the key pair stable across deployments. Never put secrets in Git, Vite variables or screenshots. Leave APP_ORIGIN unset for same-origin hosting.
-3. The Docker image runs checksum-checked migrations before starting. With WEB_CONCURRENCY=2 and REDIS_URL set, server/serve.ts launches two Fastify processes on one Linux host. Each has its own WebSocket peers and pool. They share the port through Node cluster and exchange notifications through Redis. Wait for /api/ready, then check /api/realtime and run scripts/hubs-check.mjs with the origin. Two processes on one host demonstrate cross-process delivery but share one failure domain.
-4. Free web instances sleep after 15 idle minutes and have cold starts. Open the app before a scheduled walkthrough and verify a new ball arrives. Unattended 24/7 operation is not guaranteed. Free Postgres expires after 30 days and holds 1 GB. Monitor storage, compute hours, build minutes and transfer. Export before expiry if keeping data. See [Render limits](https://render.com/docs/free).
-5. Keep ENABLE_AI_COMMENTARY=true. With AI_FRESH_PER_BALL=false, identical events reuse validated AI templates with the current players inserted. A fresh model call for every delivery can exhaust free quota. Check [Gemini usage](https://aistudio.google.com/rate-limit). Without the key, commentary and recaps pause and ordinary chat fails closed.
+Replace `:id` with `demo`. Authenticated requests use `Authorization: Bearer <token>`.
 
-## Collect submission evidence
-
-After one completed innings, substitute your origin below. Run the latency check from a clock-synchronised machine close to the intended audience.
-
-```sh
-node scripts/release-check.mjs https://YOUR-HOST
-node scripts/live-check.mjs https://YOUR-HOST 20
-```
-
-The first check compares the top scorer against the same sequence in the snapshot, tests a refusal, samples three new commentary lines and checks recap length. The second compares 1,000 receipts across 50 sockets with HTTP history and reconnects an extra fan. Record maximum latency, p99, maximum delivery gap and replay count. A pass requires every measured delay below 1,000 ms and gaps at most 3,000 ms. Retain the output with the commit SHA and time.
-
-For the two-process test stop local servers, export REDIS_URL in the shell and run `node scripts/cluster-check.mjs` with the development .env. It splits fans between two ports and reconnects on the other instance.
-
-On the public link, use two browser sessions. Check signup, login, fan denial on simulate, concurrent duplicate predictions, a locked over, live standings, approved chat, HTTP 422 for abuse and HTTP 429 on the sixth attempt inside ten seconds. Verify keyboard navigation and mobile layout. After the service worker takes control, reload offline and confirm a saved score appears. Reconnect and compare the sequence. Try voice on a supporting browser and verify actual notification receipt with the tab hidden. Provider acceptance alone does not prove delivery. See [voice and alerts](docs/K15.md).
-
-## Twenty-minute walkthrough
-
-| Time | Show | Explain |
+| Method and path | Access | Request or result |
 | --- | --- | --- |
-| 0–3 min | Match and server/auth.ts | Signup assigns fan on the server. Argon2id protects passwords. Sessions store a token digest and expire after 24 hours. Simulate reloads the user role. |
-| 3–6 min | server/cricket.ts and server/tick.ts | The due match row is locked. A wide advances seq but leaves legalBalls unchanged. The score, delivery, settlement and jobs commit together. A new cycle retains the global sequence. |
-| 6–10 min | Disconnect a fan, then reopen the network panel | web/src/match/live.ts sends the last applied sequence. server/hub.ts groups equal cursors and reads ordered pages of 256 from server/history.ts. Only one pump sends ball frames. A new commit schedules another pass, so it cannot jump ahead of replay. A 200 ms repair interval recovers missed notices. A gap triggers reconnection. |
-| 10–13 min | server/predictions.ts and server/picks.ts | The first delivery locks the over even on a wide. A unique pick and conflict handling prevent duplicate scoring. Bucket distance gives 10, 3 or 0. Settlement only touches unscored rows. |
-| 13–17 min | server/ask.ts, commentary.ts and chat.ts | Ask reads one consistent cycle. Exact questions use deterministic routing. For other supported wording the model classifies intent. Code calculates numbers from rows and excludes extras from batter totals. Unsupported questions get a refusal. Commentary runs after commit. Chat reserves a rate slot before moderation and only broadcasts saved messages. |
-| 17–20 min | Show test results and discuss failure modes | Redis delivers notifications. PostgreSQL holds replayable history. When Redis fails, polling repairs balls, but cross-instance chat and commentary can lag until refresh. |
+| `GET /api/health` | Public | `{"status":"ok"}` |
+| `GET /api/ready` | Public | Checks the database schema and demo match |
+| `POST /api/auth/signup` | Public | `{email,password,name}` → `{token,user}` |
+| `POST /api/auth/login` | Public | `{email,password}` → `{token,user}` |
+| `GET /api/matches` | Public | Current score, last sequence and next prediction window |
+| `GET /api/matches/:id/balls?since=120` | Public | Every stored delivery after 120, in order |
+| `POST /api/matches/:id/predictions` | Signed in | `{innings,over,bucket}` with `0-5`, `6-10` or `11+` |
+| `GET /api/matches/:id/leaderboard` | Public | Ranked totals |
+| `GET /api/matches/:id/chat` / `POST /api/matches/:id/chat` | Public read, signed-in write | Latest 50 messages or submit `{text}` |
+| `POST /api/matches/:id/ask` | Public | `{question}` → `{answer,asOfSeq,cycle}` |
+| `POST /api/matches/:id/simulate` | Admin | Advance the match by one delivery |
 
-### What breaks at 100,000 fans?
+Connect to `/ws?matchId=demo&since=120` using WSS on the public host. Only a `ball` frame advances the cursor. Chat, commentary and leaderboard updates travel separately on the same connection.
 
-Measure socket memory, outbound traffic, event-loop delay, buffered bytes and database pool wait. At 1 KB per ball and 100,000 fans, a single delivery sends about 100 MB before protocol overhead. Even with a shared query, each socket still needs a write. A reconnect storm with many distinct cursors can saturate the eight-connection pool and delay live groups. Partition hubs, reserve capacity for current fans, cache recent ordered frames and bound concurrent historical reads. Keep slow-client disconnects and cursor-based recovery. Test this separately before claiming capacity.
+## Verification and deployment
+
+Run `npm test` against your migrated development database. The [testing guide](docs/testing.md) covers browser tests, Gemini checks and Redis. The [verification record](docs/verification.md) includes both 50-client public runs, the measurement method and limitations.
+
+Deploy with the [Dockerfile](Dockerfile) and [Render Blueprint](render.yaml). The live service follows `round2/deploy-verification`. Set secrets in Render and use `/api/ready` as the health check. The two Node processes share a single free host. Free PostgreSQL expires after 30 days. See [Render's free-tier limits](https://render.com/docs/free).
