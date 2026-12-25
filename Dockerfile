@@ -11,6 +11,11 @@ RUN npm run build
 COPY tests ./tests
 COPY scripts ./scripts
 COPY db ./db
+ARG GUEST_CHECK_ORIGIN
+RUN if [ -n "$GUEST_CHECK_ORIGIN" ]; then \
+      apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends chromium fonts-liberation ca-certificates >/dev/null && \
+      env -i PATH="$PATH" HOME=/tmp CHROME_PATH=/usr/bin/chromium node scripts/guest-check.mjs "$GUEST_CHECK_ORIGIN"; \
+    fi
 ARG VERIFY_BUILD=0
 RUN if [ "$VERIFY_BUILD" = 1 ]; then \
       apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends postgresql redis-server chromium fonts-liberation >/dev/null && \
