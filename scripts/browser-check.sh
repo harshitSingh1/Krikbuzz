@@ -19,6 +19,8 @@ node --input-type=module -e '
     await new Promise(resolve=>setTimeout(resolve,250));
   }
   process.exit(1)'
+node scripts/create-test-fan.mjs >/dev/null
+echo "PASS: generated fan signup, login and logout"
 result=0
 for check in ui offline voice alerts pick; do
   echo "Browser test: $check"

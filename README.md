@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-**[Watch the live match](https://krikbuzz-live-ybu7.onrender.com)** · [Test results](docs/verification.md) · [Code walkthrough](docs/walkthrough.md) · [Testing guide](docs/testing.md)
+**[Watch the live match](https://krikbuzz-live-ybu7.onrender.com)** · [Architecture](ARCHITECTURE.md) · [Test results](docs/verification.md) · [Code walkthrough](docs/walkthrough.md) · [Testing guide](docs/testing.md)
 
 Delhi Comets and Mumbai Tides play a looping five-over match. Follow every delivery, predict the next over, compare your rank with other fans and ask questions about the play so far.
 
@@ -15,6 +15,35 @@ In two [public tests on 23 December](docs/verification.md), 50 clients received 
 3. **Make a prediction.** Create a fan account, choose a bucket before the next over starts and open the leaderboard. An exact pick earns 10 points, an adjacent bucket earns 3, and the other bucket earns 0.
 4. **Check recovery.** After the first score loads, go offline for a few deliveries. Reopen the scorecard, then reconnect. The client requests every ball after its saved sequence.
 5. **Try fan chat and wicket alerts.** Signed-in fans can post moderated messages and opt into ten minutes of device notifications. Each completed innings also has a three-highlight recap once processing finishes.
+
+## Test logins
+
+**Guest** — Open the [live match](https://krikbuzz-live-ybu7.onrender.com) in a private window. Scores, commentary, standings and Ask work without a login.
+
+**Fan** — Choose **Sign in → New here? Create account**. Use a unique email, a name and a new password of at least eight characters. Signup signs you in immediately. To test login, sign out and use the same email and password. No email verification is needed.
+
+For a ready-to-use test login, run this from the repository root with Node 24. It creates a fresh fan, verifies sign-in and prints the credentials only in your terminal. Do not share the output.
+
+```sh
+node scripts/create-test-fan.mjs https://krikbuzz-live-ybu7.onrender.com
+```
+
+**Admin (local only)** — Start the local app, run `node scripts/create-test-fan.mjs` without an origin, then run `node --env-file=.env dist/role.js USER_UUID admin` using the printed local ID. Sign in again after the role change. Public signup always creates fans. The live admin endpoint returns 401 without a session and 403 for fans. No privileged password is published.
+
+## Feature status
+
+| Requirement | Status and evidence |
+| --- | --- |
+| M1 Auth and roles | Signup, login, expiry, revocation and admin checks passed integration tests. |
+| M2 Live scoring | Legal-ball arithmetic, extra runs, innings transitions and sequenced history tested. |
+| M3 Realtime | Two public 50-client runs passed with ordered replay. [Measurements](docs/verification.md) |
+| M4 Predictions | Over locking, duplicate submissions, scoring and live rank updates passed. |
+| M5 Fan chat | Realtime delivery, rolling limits and rejection tested with a controlled moderation adapter. Live moderation requires Gemini quota. |
+| M6 AI | Public scorer, refusal, commentary and recap checks passed. [AI usage log](#ai-usage-log) |
+| M7 Product quality | Five viewport widths, account flow, reconnect and a fresh mobile guest session tested. Keyboard and screen-reader controls are implemented. |
+| G1 Redis | Two live WebSocket processes verified on one host. |
+| G2 Recaps | Three highlights per completed innings verified. |
+| Bonus | Offline reopen and catch-up passed. Voice and push flows passed simulated browser checks. Physical microphone and notification delivery remain device-dependent. |
 
 ## How a ball reaches the browser
 
@@ -94,6 +123,29 @@ Replace `:id` with `demo`. Authenticated requests use `Authorization: Bearer <to
 | `POST /api/matches/:id/simulate` | Admin | Advance the match by one delivery |
 
 Connect to `/ws?matchId=demo&since=120` using WSS on the public host. Only a `ball` frame advances the cursor. Chat, commentary and leaderboard updates travel separately on the same connection.
+
+## AI usage log
+
+### Development
+
+| Date (IST) | Tool | Work and verification |
+| --- | --- | --- |
+| 21 Dec 2026 | ChatGPT | Project planning and implementation guidance for scoring, replay, AI features and browser functionality. The repository includes tests for these paths. |
+| 23 Dec 2026 | ChatGPT / Codex | Deployment configuration, two-worker operation, release checks and walkthrough preparation. Verified with isolated integration tests and two public WebSocket runs. |
+| 25 Dec 2026 | ChatGPT / Codex | Removed starter files and unused dependencies, consolidated documentation and added private-browser verification. Checked the clean build, integration suite, browser flows and public guest access. |
+
+### Runtime
+
+Gemini is called from the server using `GEMINI_API_KEY` and `AI_MODEL`. The example model is `gemini-3.1-flash-lite`. Provider calls are separate from the WebSocket delivery path.
+
+| Feature | Model input and responsibility | Application checks |
+| --- | --- | --- |
+| Commentary | `generateBatch` selects allowed wording for each delivery. | Validate phrases against the outcome, substitute stored player names and reuse equivalent templates. |
+| Ask the match | `classify` maps supported free-form questions to an intent. Exact patterns bypass inference. | `resolveIntent` checks the intent. `answerFrom` computes statistics from a frozen sequence or refuses unsupported requests. |
+| Fan chat | `moderate` evaluates submitted text for abuse. | Only validated approvals are published. Rejections return 422 and provider failures return 503. |
+| Recaps | `selectHighlights` chooses three eligible facts from an innings profile. | Validate the choices and use stored facts for the numbers. |
+
+See [architecture and trade-offs](ARCHITECTURE.md) and [provider diagnostics](docs/testing.md#gemini-diagnostics).
 
 ## Verification and deployment
 

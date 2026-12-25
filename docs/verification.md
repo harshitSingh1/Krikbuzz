@@ -1,5 +1,11 @@
 # Verification record
 
+## Private browser access · 25 December 2026
+
+A fresh non-persistent Chromium context at 390 × 844 pixels opened the public HTTPS link without cookies or a login. The live sequence advanced from 7576 to 7578. The scorecard opened and the top-scorer query returned an answer. No page errors were recorded.
+
+Repeat with `node scripts/guest-check.mjs https://krikbuzz-live-ybu7.onrender.com` after installing Chromium as described in the [testing guide](testing.md).
+
 ## Submission cleanup · 25 December 2026
 
 The clean build at [fc17a9b](https://github.com/harshitSingh1/Krikbuzz/commit/fc17a9bcfd1e244434e097af63187f083e878cfa) passed all 35 tests. The isolated two-server check matched 300 of 300 frames across 50 clients, replayed three missed balls and measured an 8 ms maximum delay. The largest delivery interval was 2,427 ms. Chromium passed viewport, account, reconnect, offline scorecard and live leaderboard checks. Speech and notification APIs were simulated. These measurements were taken inside the test container.
