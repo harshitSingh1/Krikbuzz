@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Bell, BellOff } from 'lucide-react';
 import type { Session } from './Account';
 
@@ -92,8 +92,6 @@ export function Alerts({
     );
     return () => clearTimeout(timer);
   }, [until]);
-  const pending = useRef('');
-  const [diagnostic, setDiagnostic] = useState('');
   const [wicket, setWicket] = useState('');
   useEffect(() => {
     if (!supported || !until) return;
@@ -102,16 +100,9 @@ export function Alerts({
       const message = event.data;
       if (event.origin !== location.origin || message?.type !== 'krik-push')
         return;
-      if (message.testId) {
-        if (message.testId !== pending.current) return;
-        pending.current = '';
-        setDiagnostic(
-          message.displayed
-            ? 'Test received by browser' + (message.background ? ' in the background.' : '.') +
-              ' No banner? In Windows, press Win + N and check Chrome notification settings.'
-            : 'Test received, but the browser could not show it. Check permissions.',
-        );
-      } else if (Number.isSafeInteger(message.seq)) {
+      if (Number.isSafeInteger(message.seq)) {
+        if (message.displayed === false)
+          setNote('Browser notification failed. Check site permissions.');
         setWicket(message.title + ' · ' + message.body);
         clearTimeout(timer);
         timer = window.setTimeout(() => setWicket(''), 10000);
@@ -120,70 +111,9 @@ export function Alerts({
     navigator.serviceWorker.addEventListener('message', receive);
     return () => {
       clearTimeout(timer);
-      pending.current = '';
       navigator.serviceWorker.removeEventListener('message', receive);
     };
   }, [supported, until]);
-  async function testPush(background = false) {
-    const testId = crypto.randomUUID();
-    pending.current = testId;
-    setBusy(true);
-    setDiagnostic(background ? 'Switch tabs now. The server will send a test in 6 seconds.' : 'Sending test alert…');
-    try {
-      const sub = await (
-        await navigator.serviceWorker.ready
-      ).pushManager.getSubscription();
-      if (!sub) {
-        setUntil(0);
-        setNote('Subscription missing. Enable alerts again.');
-        return;
-      }
-      const response = await fetch('/api/push/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...sub.toJSON(), testId, background }),
-        signal: AbortSignal.timeout(background ? 22000 : 10000),
-      });
-      const result = await response.json();
-      if (pending.current !== testId) return;
-      if (response.status === 410) {
-        await sub.unsubscribe();
-        setUntil(0);
-        setNote('Registration expired. Enable alerts again.');
-      } else if (response.status === 429)
-        setDiagnostic('Too many tests. Try again in a minute.');
-      else if (!response.ok)
-        setDiagnostic(
-          result.providerStatus
-            ? 'Push service rejected the test (HTTP ' +
-                result.providerStatus +
-                ').'
-            : 'Test failed (HTTP ' +
-                response.status +
-                '). Check the server log.',
-        );
-      else
-        setDiagnostic(
-          'Push service accepted the test. Waiting for browser receipt…',
-        );
-    } catch {
-      if (pending.current === testId)
-        setDiagnostic('Could not confirm the test. Check your connection.');
-    } finally {
-      setBusy(false);
-    }
-  }
-  useEffect(() => {
-    if (!diagnostic.includes('Waiting for browser receipt')) return;
-    const timer = setTimeout(
-      () =>
-        setDiagnostic(
-          'Push accepted, but no browser receipt yet. Reload and retry.',
-        ),
-      15000,
-    );
-    return () => clearTimeout(timer);
-  }, [diagnostic]);
   if (!key)
     return (
       <div className="alerts">
@@ -207,8 +137,6 @@ export function Alerts({
       </div>
     );
   async function change() {
-
-    setDiagnostic('');
     setWicket('');
     if (!until && !session) {
       setNote('After signing in, tap Wicket alerts to enable notifications.');
@@ -314,23 +242,12 @@ export function Alerts({
             ? 'Wicket alerts · 10 min'
             : 'Sign in for wicket alerts'}
       </button>
-      {!!until && (
-        <>
-          <button type="button" disabled={busy} onClick={() => void testPush()}>
-            Send test alert
-          </button>
-          <button type="button" disabled={busy} onClick={() => void testPush(true)}>
-            Test in background
-          </button>
-        </>
-      )}
       <small role="status">
         {note ||
           (until
             ? 'Registered until ' + new Date(until).toLocaleTimeString()
             : '')}
       </small>
-      {!!until && diagnostic && <small role="status">{diagnostic}</small>}
       {!!until && wicket && (
         <strong role="status" className="wicketAlert">
           {wicket}

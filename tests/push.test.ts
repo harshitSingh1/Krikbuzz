@@ -86,31 +86,6 @@ it('requires a fan, sends once under contention and revokes a device', async () 
         keys: { ...sub.keys, auth: randomBytes(16).toString('base64url') },
       }),
     ).toEqual({ expiresAt: null });
-    const testId = crypto.randomUUID();
-    const testPush = (background = false) =>
-      app.inject({
-        method: 'POST',
-        url: '/api/push/test',
-        payload: { ...sub, testId, background },
-      });
-    const provider = vi.mocked(sendNotification);
-    provider
-      .mockResolvedValueOnce({ statusCode: 201, headers: {}, body: '' })
-      .mockRejectedValueOnce({ statusCode: 403 });
-    const started = Date.now();
-    expect((await testPush(true)).json()).toEqual({
-      accepted: true,
-      providerStatus: 201,
-    });
-    expect(Date.now() - started).toBeGreaterThanOrEqual(5900);
-    expect(JSON.parse(String(provider.mock.calls[0][1]))).toMatchObject({
-      testId,
-      title: 'Krikbuzz • Test alert',
-    });
-    expect((await testPush()).json()).toEqual({
-      error: 'PUSH_FAILED',
-      providerStatus: 403,
-    });
     await pool.query('INSERT INTO matches(id) VALUES($1)', [id]);
     await tick(pool, id, 'W', true);
     await pool.query(
@@ -138,8 +113,7 @@ it('requires a fan, sends once under contention and revokes a device', async () 
         })
       ).statusCode,
     ).toBe(204);
-    expect((await testPush()).statusCode).toBe(410);
-    expect(provider).toHaveBeenCalledTimes(2);
+    expect(sendNotification).not.toHaveBeenCalled();
     expect(await check()).toEqual({ expiresAt: null });
     expect(
       (

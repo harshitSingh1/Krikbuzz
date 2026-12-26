@@ -8,7 +8,7 @@ if (import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigat
   navigator.serviceWorker.addEventListener('message', (event) => {
     if (event.origin !== location.origin || event.data?.type !== 'krik-push') return;
     if (document.hidden || !document.hasFocus()) {
-      document.title = event.data.testId ? '🔔 Test alert | Krikbuzz' : '🔴 Wicket! | Krikbuzz';
+      if (Number.isSafeInteger(event.data.seq)) document.title = '🔴 Wicket! | Krikbuzz';
     }
   });
   function restoreTitle() {

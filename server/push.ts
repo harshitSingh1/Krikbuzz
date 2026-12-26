@@ -76,54 +76,6 @@ export function pushRoutes(app: FastifyInstance, pool: Pool) {
     );
     return { expiresAt: row?.expiresAt ?? null };
   });
-  // Fixed payload, explicitly requested by the device holding this active subscription.
-  app.post(
-    '/api/push/test',
-    { config: { rateLimit: { max: 4, timeWindow: 60000 } } },
-    async (req, reply) => {
-      if (!configured())
-        return reply.code(503).send({ error: 'PUSH_DISABLED' });
-      const parsed = subscription
-        .extend({ testId: z.string().uuid(), background: z.boolean().optional() })
-        .safeParse(req.body);
-      if (!parsed.success)
-        return reply.code(400).send({ error: 'INVALID_SUBSCRIPTION' });
-      const { endpoint, keys, testId, background } = parsed.data;
-      // Schedule on the server, independent of browser visibility or timer throttling.
-      // Check membership after the delay so expiry and unsubscribe are respected.
-      if (background) await new Promise<void>(resolve => setTimeout(resolve, 6000));
-      const {
-        rows: [device],
-      } = await pool.query(
-        'SELECT id FROM wicket_subscriptions WHERE endpoint=$1 AND keys=$2 AND expires_at>now()',
-        [endpoint, keys],
-      );
-      if (!device) return reply.code(410).send({ error: 'EXPIRED' });
-      try {
-        const result = await send(
-          { endpoint, keys },
-          JSON.stringify({
-            testId,
-            title: 'Krikbuzz • Test alert',
-            body: 'Wicket notifications are enabled on this device.',
-          }),
-        );
-        return { accepted: true, providerStatus: result.statusCode };
-      } catch (error) {
-        const status = (error as { statusCode?: number }).statusCode;
-        req.log.warn({ providerStatus: status }, 'Test notification failed');
-        if (status === 410 || status === 404) {
-          await pool.query('DELETE FROM wicket_subscriptions WHERE id=$1', [
-            device.id,
-          ]);
-          return reply.code(410).send({ error: 'EXPIRED' });
-        }
-        return reply
-          .code(502)
-          .send({ error: 'PUSH_FAILED', providerStatus: status ?? null });
-      }
-    },
-  );
   // The device can revoke its own subscription even after the fan signs out.
   app.post('/api/push/unsubscribe', limited, async (req, reply) => {
     const parsed = subscription.safeParse(req.body);

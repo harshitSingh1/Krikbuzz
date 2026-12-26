@@ -41,7 +41,7 @@ The latency test compares 1,000 WebSocket receipts with HTTP history and require
 - **Predictions.** Submit the same pick twice. Expect one 201 and one 409. After the first delivery, even a wide, the over is locked. Watch the leaderboard after settlement. A chase ending early cancels picks for unstarted overs.
 - **Chat.** Use two local sessions. Verify an approved message arrives in both, abuse returns 422 and a sixth attempt in ten seconds returns 429 with Retry-After. A moderation outage returns 503. Blocked messages must stay out of history.
 - **Offline.** Wait for a live score and service worker activation. Disconnect, reopen the scorecard, then restore connectivity. Check that the first new socket uses the last applied sequence.
-- **Speech and notifications.** Use HTTPS or loopback. Edit a spoken question before submission, then try readback. Sign in, enable wicket alerts and select Send test alert. Confirm the browser reports receipt. Keep the browser running in the background and check that a real wicket opens the match when tapped. Stop alerts on that device or allow the ten-minute opt-in to expire.
+- **Speech and notifications.** Use HTTPS or loopback. Edit a spoken question before submission, then try readback. Sign in, enable wicket alerts and allow notifications. Keep the browser running in the background and check that a real wicket opens the match when tapped. Stop alerts on that device or allow the ten-minute opt-in to expire.
 
 ## Gemini diagnostics
 

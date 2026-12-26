@@ -61,10 +61,9 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('push', (event) => {
   if (!event.data) return;
-  const { seq, title, body, testId } = event.data.json();
-  const test = typeof testId === 'string' && testId.length === 36;
+  const { seq, title, body } = event.data.json();
   if (
-    (!test && !Number.isSafeInteger(seq)) ||
+    !Number.isSafeInteger(seq) ||
     typeof title !== 'string' ||
     typeof body !== 'string'
   )
@@ -72,37 +71,27 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     (async () => {
       // A successful call cannot tell us whether Windows presented a banner.
-      const pages = await self.clients.matchAll({
-        type: 'window',
-        includeUncontrolled: true,
-      }).catch(() => []);
-      const background = !pages.some(p => p.focused && p.visibilityState === 'visible');
-      let displayed = false;
+      let displayed = true;
       try {
         await self.registration.showNotification(title, {
           body,
-          icon: '/krik-192.png',
-          // Replace the old background wicket instead of stacking sticky alerts.
-          tag: test ? 'krik-test-' + testId : background ? 'krik-latest-wicket' : 'krik-wicket-' + seq,
-          requireInteraction: background,
-          renotify: background && !test,
+          tag: 'krik-wicket-' + seq,
+          requireInteraction: true,
           silent: false,
         });
-        displayed = true;
       } catch {
-        // Still tell open tabs that the push arrived but display failed.
-      } finally {
-        for (const page of pages)
-          page.postMessage({
-            type: 'krik-push',
-            testId,
-            seq,
-            title,
-            body,
-            displayed,
-            background,
-          });
+        try {
+          await self.registration.showNotification(title, { body });
+        } catch {
+          displayed = false;
+        }
       }
+      const pages = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      });
+      for (const page of pages)
+        page.postMessage({ type: 'krik-push', seq, title, body, displayed });
     })(),
   );
 });

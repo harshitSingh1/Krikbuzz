@@ -88,22 +88,15 @@ try {
   });
   await button('Wicket alerts · 10 min').click();
   await page.getByText(/Registered until/).waitFor();
-  let id, background;
-  await page.route('**/api/push/test', (route) => {
-    ({ testId: id, background } = route.request().postDataJSON());
-    return route.fulfill({ json: { accepted: true, providerStatus: 201 } });
-  });
-  await button('Send test alert').click();
-  await page.getByText(/Waiting for browser receipt/).waitFor();
-  await page
-    .context()
-    .serviceWorkers()[0]
-    .evaluate(async (testId) => {
-      self.registration.showNotification = async () => {};
-      for (const data of [
-        { testId, title: 'Test', body: 'Check' },
-        { seq: 42, title: 'Wicket!', body: 'Delhi #4' },
-      ]) {
+  assert.equal(await page.getByRole('button', { name: /Send test alert|Test in background/i }).count(), 0);
+  const push = (seq) => page.context().serviceWorkers()[0].evaluate(async seq => {
+      const calls = [];
+      self.registration.showNotification = async (_, options) => {
+        calls.push(options);
+        if (seq === 43 && options.tag) throw Error('Unsupported options');
+      };
+      const data = { seq, title: 'Wicket!', body: 'Delhi #4' };
+      {
         let task;
         self.dispatchEvent(
           Object.assign(new Event('push'), {
@@ -115,32 +108,20 @@ try {
         );
         await task;
       }
-    }, id);
-  await page.getByText(/Test received by browser/).waitFor();
+      return calls;
+    }, seq);
+  assert.equal((await push(42))[0].tag, 'krik-wicket-42');
   await page.locator('.wicketAlert').waitFor();
   assert.match(await page.locator('.wicketAlert').innerText(), /Delhi #4/);
   const originalTitle = await page.title();
-  assert.equal(background, false);
-  const firstId = id;
-  await button('Test in background').click();
-  // The request must leave before any simulated tab switch.
-  await page.getByText(/Waiting for browser receipt/).waitFor();
-  assert.equal(background, true);
-  assert.notEqual(id, firstId);
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await page.getByText(/Waiting for browser receipt/).waitFor();
-  assert.notEqual(id, firstId);
-  await page.context().serviceWorkers()[0].evaluate(async testId => {
-    const clients = await self.clients.matchAll({type:'window'});
-    for (const client of clients) client.postMessage({
-      type: 'krik-push', testId, displayed: true, background: true,
-    });
-  }, id);
-  await page.getByText(/Test received by browser in the background/).waitFor();
-  assert.match(await page.title(), /Test alert/);
+  const calls = await push(43);
+  assert.equal(calls[0].tag, 'krik-wicket-43');
+  assert.deepEqual(calls[1], { body: 'Delhi #4' });
+  await page.waitForFunction(() => document.title.includes('Wicket!'));
   await page.evaluate(() => {
     delete document.hidden;
     document.dispatchEvent(new Event('visibilitychange'));
@@ -192,9 +173,8 @@ try {
     await dispatch('notificationclick', { notification: { close() {} } });
     return { shown, opened };
   });
-  assert.equal(r.shown.opts.tag, 'krik-latest-wicket');
+  assert.equal(r.shown.opts.tag, 'krik-wicket-12');
   assert.equal(r.shown.opts.requireInteraction, true);
-  assert.equal(r.shown.opts.renotify, true);
   assert.equal(r.opened, '/');
   console.log(
     'PASS: simulated floating score, tab switch, title reset, persistent background notifications, opt-in and click',
