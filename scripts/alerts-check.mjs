@@ -105,6 +105,30 @@ try {
   await page.getByText(/Test received by browser/).waitFor();
   await page.locator('.wicketAlert').waitFor();
   assert.match(await page.locator('.wicketAlert').innerText(), /Delhi #4/);
+  const originalTitle = await page.title();
+  const firstId = id;
+  await button('Test in background').click();
+  await page.getByText(/Switch to another tab/).waitFor();
+  assert.equal(id, firstId);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.getByText(/Waiting for browser receipt/).waitFor();
+  assert.notEqual(id, firstId);
+  await page.context().serviceWorkers()[0].evaluate(async testId => {
+    const clients = await self.clients.matchAll({type:'window'});
+    for (const client of clients) client.postMessage({
+      type: 'krik-push', testId, displayed: true, background: true,
+    });
+  }, id);
+  await page.getByText(/Test received by browser in the background/).waitFor();
+  assert.match(await page.title(), /Test alert/);
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(title => document.title === title, originalTitle);
   await page.evaluate(() => sessionStorage.setItem('testPush', 'yes'));
   await page.route('**/api/push/status', (route) =>
     route.fulfill({
@@ -151,10 +175,12 @@ try {
     await dispatch('notificationclick', { notification: { close() {} } });
     return { shown, opened };
   });
-  assert.equal(r.shown.opts.tag, 'krik-wicket-12');
+  assert.equal(r.shown.opts.tag, 'krik-latest-wicket');
+  assert.equal(r.shown.opts.requireInteraction, true);
+  assert.equal(r.shown.opts.renotify, true);
   assert.equal(r.opened, '/');
   console.log(
-    'PASS: simulated permissions, opt-in, unsubscribe, worker notification and click',
+    'PASS: simulated tab switch, title reset, persistent background notifications, opt-in and click',
   );
 } finally {
   await browser.close();

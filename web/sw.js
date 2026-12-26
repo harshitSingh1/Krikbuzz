@@ -71,20 +71,27 @@ self.addEventListener('push', (event) => {
     return;
   event.waitUntil(
     (async () => {
+      // A successful call cannot tell us whether Windows presented a banner.
+      const pages = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      }).catch(() => []);
+      const background = !pages.some(p => p.focused && p.visibilityState === 'visible');
       let displayed = false;
       try {
         await self.registration.showNotification(title, {
           body,
           icon: '/krik-192.png',
-          tag: test ? 'krik-test-' + testId : 'krik-wicket-' + seq,
+          // Replace the old background wicket instead of stacking sticky alerts.
+          tag: test ? 'krik-test-' + testId : background ? 'krik-latest-wicket' : 'krik-wicket-' + seq,
+          requireInteraction: background,
+          renotify: background && !test,
           silent: false,
         });
         displayed = true;
+      } catch {
+        // Still tell open tabs that the push arrived but display failed.
       } finally {
-        const pages = await self.clients.matchAll({
-          type: 'window',
-          includeUncontrolled: true,
-        });
         for (const page of pages)
           page.postMessage({
             type: 'krik-push',
@@ -93,6 +100,7 @@ self.addEventListener('push', (event) => {
             title,
             body,
             displayed,
+            background,
           });
       }
     })(),

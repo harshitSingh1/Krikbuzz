@@ -85,12 +85,14 @@ export function Alerts({
     const timer = setTimeout(
       () => {
         setUntil(0);
+        setArmed(false);
         setNote('Alerts expired. Tap again for another 10 minutes.');
       },
       Math.max(0, until - Date.now()),
     );
     return () => clearTimeout(timer);
   }, [until]);
+  const [armed, setArmed] = useState(false);
   const pending = useRef('');
   const [diagnostic, setDiagnostic] = useState('');
   const [wicket, setWicket] = useState('');
@@ -106,7 +108,8 @@ export function Alerts({
         pending.current = '';
         setDiagnostic(
           message.displayed
-            ? 'Test received by browser. No banner? Check system notifications.'
+            ? 'Test received by browser' + (message.background ? ' in the background.' : '.') +
+              ' No banner? In Windows, press Win + N and check Chrome notification settings.'
             : 'Test received, but the browser could not show it. Check permissions.',
         );
       } else if (Number.isSafeInteger(message.seq)) {
@@ -182,6 +185,24 @@ export function Alerts({
     );
     return () => clearTimeout(timer);
   }, [diagnostic]);
+  useEffect(() => {
+    if (!armed || !until) return;
+    function onSwitch() {
+      if (!document.hidden) return;
+      document.removeEventListener('visibilitychange', onSwitch);
+      setArmed(false);
+      void testPush();
+    }
+    document.addEventListener('visibilitychange', onSwitch);
+    const timer = window.setTimeout(() => {
+      setArmed(false);
+      setDiagnostic('Background test cancelled. Switch tabs within 30 seconds to try again.');
+    }, 30000);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onSwitch);
+    };
+  }, [armed, until]);
   if (!key)
     return (
       <div className="alerts">
@@ -205,6 +226,7 @@ export function Alerts({
       </div>
     );
   async function change() {
+    setArmed(false);
     setDiagnostic('');
     setWicket('');
     if (!until && !session) {
@@ -312,9 +334,18 @@ export function Alerts({
             : 'Sign in for wicket alerts'}
       </button>
       {!!until && (
-        <button type="button" disabled={busy} onClick={testPush}>
-          Send test alert
-        </button>
+        <>
+          <button type="button" disabled={busy || armed} onClick={testPush}>
+            Send test alert
+          </button>
+          <button type="button" disabled={busy} onClick={() => {
+            pending.current = '';
+            setDiagnostic(armed ? '' : 'Switch to another tab within 30 seconds. The test will send once you leave this tab.');
+            setArmed(!armed);
+          }}>
+            {armed ? 'Cancel background test' : 'Test in background'}
+          </button>
+        </>
       )}
       <small role="status">
         {note ||
