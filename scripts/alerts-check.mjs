@@ -8,6 +8,16 @@ try {
   page.setDefaultTimeout(10000);
   // Use a temporary browser context. No real subscription, fan account or push provider.
   await page.addInitScript(() => {
+    // Simulate a separate PiP document without opening OS windows in CI.
+    Object.defineProperty(window, 'documentPictureInPicture', {
+      configurable: true,
+      value: { requestWindow: async () => {
+        const frame = document.createElement('iframe');
+        frame.id = 'pip-fixture';
+        document.body.append(frame);
+        return frame.contentWindow;
+      } },
+    });
     let sub = sessionStorage.getItem('testPush')
       ? {
           endpoint: 'fixture',
@@ -57,6 +67,10 @@ try {
   await page.goto(process.argv[2] || 'http://127.0.0.1:3100');
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   const button = (name) => page.getByRole('button', { name, exact: true });
+  await button('Floating score').click();
+  await page.frameLocator('#pip-fixture').getByText(/Innings [12]/).waitFor();
+  await button('Close floating score').click();
+  await page.locator('#pip-fixture').evaluate(el => el.remove());
   await button('Sign in for wicket alerts').click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Email').fill('fixture@example.invalid');
@@ -74,9 +88,9 @@ try {
   });
   await button('Wicket alerts · 10 min').click();
   await page.getByText(/Registered until/).waitFor();
-  let id;
+  let id, background;
   await page.route('**/api/push/test', (route) => {
-    id = route.request().postDataJSON().testId;
+    ({ testId: id, background } = route.request().postDataJSON());
     return route.fulfill({ json: { accepted: true, providerStatus: 201 } });
   });
   await button('Send test alert').click();
@@ -106,10 +120,13 @@ try {
   await page.locator('.wicketAlert').waitFor();
   assert.match(await page.locator('.wicketAlert').innerText(), /Delhi #4/);
   const originalTitle = await page.title();
+  assert.equal(background, false);
   const firstId = id;
   await button('Test in background').click();
-  await page.getByText(/Switch to another tab/).waitFor();
-  assert.equal(id, firstId);
+  // The request must leave before any simulated tab switch.
+  await page.getByText(/Waiting for browser receipt/).waitFor();
+  assert.equal(background, true);
+  assert.notEqual(id, firstId);
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     document.dispatchEvent(new Event('visibilitychange'));
@@ -180,7 +197,7 @@ try {
   assert.equal(r.shown.opts.renotify, true);
   assert.equal(r.opened, '/');
   console.log(
-    'PASS: simulated tab switch, title reset, persistent background notifications, opt-in and click',
+    'PASS: simulated floating score, tab switch, title reset, persistent background notifications, opt-in and click',
   );
 } finally {
   await browser.close();

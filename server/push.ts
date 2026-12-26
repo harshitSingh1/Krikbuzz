@@ -84,11 +84,14 @@ export function pushRoutes(app: FastifyInstance, pool: Pool) {
       if (!configured())
         return reply.code(503).send({ error: 'PUSH_DISABLED' });
       const parsed = subscription
-        .extend({ testId: z.string().uuid() })
+        .extend({ testId: z.string().uuid(), background: z.boolean().optional() })
         .safeParse(req.body);
       if (!parsed.success)
         return reply.code(400).send({ error: 'INVALID_SUBSCRIPTION' });
-      const { endpoint, keys, testId } = parsed.data;
+      const { endpoint, keys, testId, background } = parsed.data;
+      // Schedule on the server, independent of browser visibility or timer throttling.
+      // Check membership after the delay so expiry and unsubscribe are respected.
+      if (background) await new Promise<void>(resolve => setTimeout(resolve, 6000));
       const {
         rows: [device],
       } = await pool.query(

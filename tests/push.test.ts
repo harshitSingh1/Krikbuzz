@@ -87,20 +87,22 @@ it('requires a fan, sends once under contention and revokes a device', async () 
       }),
     ).toEqual({ expiresAt: null });
     const testId = crypto.randomUUID();
-    const testPush = () =>
+    const testPush = (background = false) =>
       app.inject({
         method: 'POST',
         url: '/api/push/test',
-        payload: { ...sub, testId },
+        payload: { ...sub, testId, background },
       });
     const provider = vi.mocked(sendNotification);
     provider
       .mockResolvedValueOnce({ statusCode: 201, headers: {}, body: '' })
       .mockRejectedValueOnce({ statusCode: 403 });
-    expect((await testPush()).json()).toEqual({
+    const started = Date.now();
+    expect((await testPush(true)).json()).toEqual({
       accepted: true,
       providerStatus: 201,
     });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(5900);
     expect(JSON.parse(String(provider.mock.calls[0][1]))).toMatchObject({
       testId,
       title: 'Krikbuzz • Test alert',
@@ -160,4 +162,4 @@ it('requires a fan, sends once under contention and revokes a device', async () 
       await pool.end();
     }
   }
-}, 12000);
+}, 20000);

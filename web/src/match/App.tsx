@@ -1,3 +1,4 @@
+import { FloatingScore } from './FloatingScore';
 import {Alerts} from './Alerts';
 import {Recap} from './Recap';
 import {Ask} from './Ask';
@@ -463,6 +464,7 @@ export function App() {
                   {s.freeHit && !s.finished ? ' · Free hit' : ''}
                 </b>
               </div>
+              <FloatingScore balls={data.balls} status={status} team={teams[b.innings - 1]} />
               {status==='Live'&&<Alerts session={session} signIn={()=>trigger.current?.click()}/>}
             </section>
             <Recap ball={b} live={status === "Live"} />

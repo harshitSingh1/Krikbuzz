@@ -85,14 +85,13 @@ export function Alerts({
     const timer = setTimeout(
       () => {
         setUntil(0);
-        setArmed(false);
+
         setNote('Alerts expired. Tap again for another 10 minutes.');
       },
       Math.max(0, until - Date.now()),
     );
     return () => clearTimeout(timer);
   }, [until]);
-  const [armed, setArmed] = useState(false);
   const pending = useRef('');
   const [diagnostic, setDiagnostic] = useState('');
   const [wicket, setWicket] = useState('');
@@ -125,11 +124,11 @@ export function Alerts({
       navigator.serviceWorker.removeEventListener('message', receive);
     };
   }, [supported, until]);
-  async function testPush() {
+  async function testPush(background = false) {
     const testId = crypto.randomUUID();
     pending.current = testId;
     setBusy(true);
-    setDiagnostic('Sending test alert…');
+    setDiagnostic(background ? 'Switch tabs now. The server will send a test in 6 seconds.' : 'Sending test alert…');
     try {
       const sub = await (
         await navigator.serviceWorker.ready
@@ -142,8 +141,8 @@ export function Alerts({
       const response = await fetch('/api/push/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...sub.toJSON(), testId }),
-        signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({ ...sub.toJSON(), testId, background }),
+        signal: AbortSignal.timeout(background ? 22000 : 10000),
       });
       const result = await response.json();
       if (pending.current !== testId) return;
@@ -185,24 +184,6 @@ export function Alerts({
     );
     return () => clearTimeout(timer);
   }, [diagnostic]);
-  useEffect(() => {
-    if (!armed || !until) return;
-    function onSwitch() {
-      if (!document.hidden) return;
-      document.removeEventListener('visibilitychange', onSwitch);
-      setArmed(false);
-      void testPush();
-    }
-    document.addEventListener('visibilitychange', onSwitch);
-    const timer = window.setTimeout(() => {
-      setArmed(false);
-      setDiagnostic('Background test cancelled. Switch tabs within 30 seconds to try again.');
-    }, 30000);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onSwitch);
-    };
-  }, [armed, until]);
   if (!key)
     return (
       <div className="alerts">
@@ -226,7 +207,7 @@ export function Alerts({
       </div>
     );
   async function change() {
-    setArmed(false);
+
     setDiagnostic('');
     setWicket('');
     if (!until && !session) {
@@ -335,15 +316,11 @@ export function Alerts({
       </button>
       {!!until && (
         <>
-          <button type="button" disabled={busy || armed} onClick={testPush}>
+          <button type="button" disabled={busy} onClick={() => void testPush()}>
             Send test alert
           </button>
-          <button type="button" disabled={busy} onClick={() => {
-            pending.current = '';
-            setDiagnostic(armed ? '' : 'Switch to another tab within 30 seconds. The test will send once you leave this tab.');
-            setArmed(!armed);
-          }}>
-            {armed ? 'Cancel background test' : 'Test in background'}
+          <button type="button" disabled={busy} onClick={() => void testPush(true)}>
+            Test in background
           </button>
         </>
       )}
